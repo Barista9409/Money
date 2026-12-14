@@ -1,0 +1,155 @@
+package io.github.barista9409.money.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import io.github.barista9409.money.update.UpdateInfo
+import io.github.barista9409.money.update.UpdateWorker
+import io.github.barista9409.money.update.Updater
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
+    val ctx = LocalContext.current
+    val s = vm.settings
+    val scope = rememberCoroutineScope()
+    val updater = remember { Updater(ctx) }
+    var repo by remember { mutableStateOf(s.dataRepo) }
+    var token by remember { mutableStateOf("") }
+    var confirmForget by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<UpdateInfo?>(updater.pending()) }
+    var checking by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var updateMsg by remember { mutableStateOf<String?>(null) }
+    var autoCheck by remember { mutableStateOf(s.autoUpdateCheck) }
+    var wifiOnly by remember { mutableStateOf(s.updateWifiOnly) }
+    var noShots by remember { mutableStateOf(s.blockScreenshots) }
+    val fmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN) }
+
+    fun install(info: UpdateInfo) {
+        if (!updater.canInstall()) {
+            ctx.startActivity(Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+            updateMsg = "「この提供元のアプリを許可」をオンにしてから、もう一度押してください"
+            return
+        }
+        scope.launch {
+            try { progress = 0f; updater.downloadAndInstall(info) { progress = it } }
+            catch (e: Exception) { updateMsg = e.message }
+            finally { progress = null }
+        }
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        Section("データの読み込み元（GitHub）") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "非公開リポジトリのデータを読むだけで、口座とはつながりません。鍵は端末の中に暗号化して保存し、ほかには送りません。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), label = { Text("リポジトリ（owner/name）") }, singleLine = true)
+                OutlinedTextField(
+                    token, { token = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(if (vm.hasToken) "鍵（登録済み。変えるときだけ入力）" else "鍵（Fine-grained token）") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { vm.saveConnection(repo, token); token = "" }) { Text("保存して読み込む") }
+                    OutlinedButton(onClick = { vm.sync() }, enabled = vm.hasToken && !vm.syncing) { Text("今すぐ更新") }
+                }
+                if (vm.syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(
+                    "最後に読み込んだ日時：" + (if (s.lastSync > 0) fmt.format(Date(s.lastSync)) else "まだ") +
+                        (vm.data?.let { "　データ：${it.snapshot} 取得、明細 ${it.transactions.size} 件" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    "鍵の作り方：GitHub の Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token。" +
+                        "Repository access で ${s.dataRepo} だけを選び、Permissions の Contents を「Read-only」にします。",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
+                }) { Text("GitHub で鍵を作る") }
+                TextButton(onClick = { confirmForget = true }) { Text("鍵と端末の中のデータを消す") }
+            }
+        }
+
+        Section("アップデート") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("今の版：${updater.currentVersionName}", style = MaterialTheme.typography.bodyMedium)
+                pending?.let { p ->
+                    Text("新しい版 ${p.versionName} があります", style = MaterialTheme.typography.titleSmall)
+                    if (p.notes.isNotBlank()) Text(p.notes, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { install(p) }, enabled = progress == null) { Text("アップデートする") }
+                }
+                progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+                OutlinedButton(onClick = {
+                    checking = true
+                    scope.launch {
+                        try {
+                            pending = updater.check()
+                            updateMsg = if (pending == null) "最新の版です" else null
+                        } catch (e: Exception) { updateMsg = e.message } finally { checking = false }
+                    }
+                }, enabled = !checking) { Text(if (checking) "確認中…" else "今すぐ確認") }
+                updateMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                ToggleRow("1日1回自動で確認する", autoCheck) { autoCheck = it; s.autoUpdateCheck = it; UpdateWorker.schedule(ctx) }
+                ToggleRow("Wi-Fi のときだけ確認する", wifiOnly) { wifiOnly = it; s.updateWifiOnly = it; UpdateWorker.schedule(ctx) }
+                Text(
+                    "新しい版は https://github.com/Barista9409/Money の Releases から受け取り、ファイルの SHA-256 と署名が今のアプリと同じかを確かめてから入れます。",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Section("プライバシー") {
+            ToggleRow("スクリーンショットを禁止する", noShots) { noShots = it; s.blockScreenshots = it; onScreenshotsChanged() }
+        }
+    }
+
+    if (confirmForget) AlertDialog(
+        onDismissRequest = { confirmForget = false },
+        title = { Text("消しますか？") },
+        text = { Text("この端末に保存した鍵と、読み込んだデータを消します。GitHub のデータはそのままです。") },
+        confirmButton = { TextButton(onClick = { confirmForget = false; vm.forget(); repo = s.dataRepo }) { Text("消す") } },
+        dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("やめる") } },
+    )
+}
+
+@Composable
+private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, onChange)
+    }
+}

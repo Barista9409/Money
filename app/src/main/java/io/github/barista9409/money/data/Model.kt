@@ -1,0 +1,210 @@
+package io.github.barista9409.money.data
+
+/** 資産の種類（マネーフォワードと同じ分け方） */
+val KINDS = listOf("預金・現金", "株式(現物)", "投資信託", "暗号資産", "年金", "ポイント")
+
+/** 資産推移の1行。monthEnd が true なら「YYYY-MM」の月末値、false なら「YYYY-MM-DD」の日次値 */
+data class HistoryPoint(val date: String, val monthEnd: Boolean, val total: Long, val parts: Map<String, Long>) {
+    val label: String get() = if (monthEnd) "${date.replace("-", "年")}月末" else date
+    /** 並べるための日付（月末は月の最終日扱い） */
+    val sortKey: String get() = if (monthEnd) "$date-99" else date
+}
+
+data class Tx(
+    val date: String,          // YYYY/MM/DD
+    val content: String,
+    val amount: Long,          // 入金は正、出金は負
+    val account: String,
+    val big: String,
+    val mid: String,
+    val memo: String,
+    val transfer: Boolean,
+    val counted: Boolean,
+    val id: String,
+) {
+    val month: String get() = date.take(7).replace('/', '-')
+    /** 集計に入る（計算対象で、振替でない） */
+    val inTotals: Boolean get() = counted && !transfer
+}
+
+data class Holding(val id: String, val kind: String, val name: String, val value: Long, val profit: Long?, val institution: String)
+data class Account(val name: String, val type: String, val balance: Long?, val registered: String)
+data class Liability(val id: String, val kind: String, val name: String, val institution: String, val balance: Long)
+data class Member(val group: String, val institution: String, val subAccount: String)
+data class Budget(val big: String, val kind: String, val amount: Long)
+
+data class MonthFlow(val month: String, val income: Long, val expense: Long) { val balance: Long get() = income - expense }
+data class BudgetRow(val big: String, val kind: String, val budget: Long, val actual: Long) { val left: Long get() = budget - actual }
+
+/** 取り込んだデータ一式と、画面に出す計算 */
+data class MoneyData(
+    val snapshot: String,
+    val history: List<HistoryPoint>,
+    val groups: Map<String, List<HistoryPoint>>,
+    val members: List<Member>,
+    val transactions: List<Tx>,
+    val holdings: List<Holding>,
+    val accounts: List<Account>,
+    val liabilities: List<Liability>,
+    val budgets: List<Budget>,
+) {
+    val latest: HistoryPoint? get() = history.lastOrNull()
+    val totalDebt: Long get() = liabilities.sumOf { it.balance }
+    val netWorth: Long get() = (latest?.total ?: 0) - totalDebt
+
+    /** 月末の点（グラフ用）＋最新の日次の点 */
+    fun chartPoints(points: List<HistoryPoint> = history): List<HistoryPoint> {
+        val ends = points.filter { it.monthEnd }
+        val last = points.lastOrNull()
+        return if (last != null && !last.monthEnd) ends + last else ends
+    }
+
+    /** 最新から見た、前月末・1年前の月末 */
+    fun previousMonthEnd(points: List<HistoryPoint> = history): HistoryPoint? {
+        val last = points.lastOrNull() ?: return null
+        val cur = last.date.take(7)
+        return points.lastOrNull { it.monthEnd && it.date < cur }
+    }
+
+    fun yearAgoMonthEnd(points: List<HistoryPoint> = history): HistoryPoint? {
+        val last = points.lastOrNull() ?: return null
+        val cur = last.date.take(7)
+        val y = (cur.take(4).toInt() - 1).toString() + cur.drop(4)
+        return points.lastOrNull { it.monthEnd && it.date < y }
+    }
+
+    val months: List<String> by lazy { transactions.map { it.month }.distinct().sorted() }
+
+    val monthlyFlow: List<MonthFlow> by lazy {
+        val m = sortedMapOf<String, LongArray>()
+        for (t in transactions) {
+            if (!t.inTotals) continue
+            val a = m.getOrPut(t.month) { LongArray(2) }
+            if (t.amount >= 0) a[0] += t.amount else a[1] -= t.amount
+        }
+        m.map { (k, v) -> MonthFlow(k, v[0], v[1]) }
+    }
+
+    /** その月の大項目ごとの支出（多い順） */
+    fun expenseByCategory(month: String): List<Pair<String, Long>> =
+        transactions.filter { it.inTotals && it.amount < 0 && it.month == month }
+            .groupBy { it.big }.map { (k, v) -> k to -v.sumOf { it.amount } }
+            .sortedByDescending { it.second }
+
+    /** 大項目ごとの月別支出（全期間の月をそろえる） */
+    fun categoryTrend(big: String): List<Pair<String, Long>> {
+        val sums = transactions.filter { it.inTotals && it.amount < 0 && it.big == big }
+            .groupBy { it.month }.mapValues { (_, v) -> -v.sumOf { it.amount } }
+        return months.map { it to (sums[it] ?: 0L) }
+    }
+
+    /** 支出のある大項目（全期間の合計が多い順） */
+    val expenseCategories: List<String> by lazy {
+        transactions.filter { it.inTotals && it.amount < 0 }.groupBy { it.big }
+            .map { (k, v) -> k to -v.sumOf { it.amount } }.sortedByDescending { it.second }.map { it.first }
+    }
+
+    fun yearlyFlow(): List<Triple<String, Long, Long>> =
+        monthlyFlow.groupBy { it.month.take(4) }
+            .map { (y, v) -> Triple(y, v.sumOf { it.income }, v.sumOf { it.expense }) }
+            .sortedByDescending { it.first }
+
+    fun budgetRows(month: String): List<BudgetRow> {
+        val byCat = expenseByCategory(month).toMap()
+        return budgets.map { BudgetRow(it.big, it.kind, it.amount, byCat[it.big] ?: 0L) }
+    }
+
+    val accountNames: List<String> by lazy { transactions.map { it.account }.filter { it.isNotBlank() }.distinct().sorted() }
+
+    fun search(query: String, year: String?, big: String?, account: String?): List<Tx> {
+        val q = Text.normalize(query)
+        return transactions.filter { t ->
+            (year == null || t.date.startsWith(year)) &&
+                (big == null || t.big == big) &&
+                (account == null || t.account == account) &&
+                (q.isEmpty() || Text.normalize(t.content + " " + t.memo + " " + t.account + " " + t.mid).contains(q))
+        }
+    }
+
+    /** 口座ごとの月別の入金・出金（振替も含む。口座のお金の動きそのもの） */
+    fun accountFlow(account: String): List<MonthFlow> {
+        val m = sortedMapOf<String, LongArray>()
+        for (t in transactions) {
+            if (t.account != account) continue
+            val a = m.getOrPut(t.month) { LongArray(2) }
+            if (t.amount >= 0) a[0] += t.amount else a[1] -= t.amount
+        }
+        return m.map { (k, v) -> MonthFlow(k, v[0], v[1]) }
+    }
+
+    companion object {
+        private fun num(s: String?): Long? = s?.replace(",", "")?.replace("円", "")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { it.toDoubleOrNull()?.toLong() }
+
+        fun parseHistory(text: String): List<HistoryPoint> = Csv.records(text).mapNotNull { r ->
+            val d = r["日付"] ?: return@mapNotNull null
+            val total = num(r["合計"]) ?: return@mapNotNull null
+            HistoryPoint(d, r["区分"] == "月末", total, KINDS.associateWith { num(r[it]) ?: 0L })
+        }.sortedBy { it.sortKey }
+
+        fun parseTransactions(text: String): List<Tx> = Csv.parse(text).drop(1).mapNotNull { c ->
+            if (c.size < 10) return@mapNotNull null
+            Tx(
+                date = c[1], content = c[2], amount = num(c[3]) ?: return@mapNotNull null, account = c[4],
+                big = c[5], mid = c[6], memo = c[7], transfer = c[8] == "1", counted = c[0] == "1", id = c[9],
+            )
+        }
+
+        fun parseHoldings(text: String) = Csv.records(text).map {
+            Holding(it["ID"].orEmpty(), it["種類"].orEmpty(), it["名称"].orEmpty(), num(it["評価額"]) ?: 0, num(it["評価損益"]), it["保有金融機関"].orEmpty())
+        }
+
+        fun parseAccounts(text: String) = Csv.records(text).map {
+            Account(it["金融機関"].orEmpty(), it["種別"].orEmpty(), num(it["残高"]), it["登録日"].orEmpty())
+        }
+
+        fun parseLiabilities(text: String) = Csv.records(text).map {
+            Liability(it["ID"].orEmpty(), it["種類"].orEmpty(), it["名称"].orEmpty(), it["金融機関"].orEmpty(), num(it["残高"]) ?: 0)
+        }
+
+        fun parseMembers(text: String) = Csv.records(text).map {
+            Member(it["グループ"].orEmpty(), it["金融機関"].orEmpty(), it["サブ口座"].orEmpty())
+        }
+
+        fun parseBudgets(text: String) = Csv.records(text).map {
+            Budget(it["大項目"].orEmpty(), it["区分"].orEmpty(), num(it["予算"]) ?: 0)
+        }
+    }
+}
+
+object Text {
+    /** 検索用：全角英数→半角、カタカナ→ひらがな、小文字 */
+    fun normalize(s: String): String {
+        val b = StringBuilder(s.length)
+        for (ch in s) {
+            var c = ch
+            if (c in '！'..'～') c = (c.code - 0xFEE0).toChar()
+            if (c == '　') c = ' '
+            if (c in 'ァ'..'ヶ') c = (c.code - 0x60).toChar()
+            b.append(c.lowercaseChar())
+        }
+        return b.toString().trim()
+    }
+}
+
+object Yen {
+    private val nf = java.text.NumberFormat.getIntegerInstance(java.util.Locale.JAPAN)
+    fun fmt(v: Long): String = nf.format(v)
+    fun yen(v: Long): String = nf.format(v) + "円"
+    fun signed(v: Long): String = (if (v > 0) "+" else if (v < 0) "−" else "") + nf.format(kotlin.math.abs(v))
+    /** 1234万円 のような短い表記 */
+    fun short(v: Long): String {
+        val a = kotlin.math.abs(v)
+        val s = when {
+            a >= 100_000_000 -> String.format(java.util.Locale.JAPAN, "%.2f億", a / 1e8)
+            a >= 10_000 -> "${nf.format(a / 10_000)}万"
+            else -> nf.format(a)
+        }
+        return (if (v < 0) "−" else "") + s + "円"
+    }
+}
