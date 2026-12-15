@@ -137,6 +137,42 @@ data class MoneyData(
         return m.map { (k, v) -> MonthFlow(k, v[0], v[1]) }
     }
 
+
+    /** 前日の点（日次の値どうしで比べる。なければ null） */
+    fun previousDay(points: List<HistoryPoint> = history): HistoryPoint? {
+        val last = points.lastOrNull() ?: return null
+        if (last.monthEnd) return null
+        return points.dropLast(1).lastOrNull { !it.monthEnd }
+    }
+
+    /** その月の収入・支出（集計に入る明細だけ） */
+    fun monthFlow(month: String): MonthFlow = monthlyFlow.firstOrNull { it.month == month } ?: MonthFlow(month, 0, 0)
+
+    /** その月・大項目の中項目ごとの支出（多い順） */
+    fun midBreakdown(month: String, big: String): List<Pair<String, Long>> =
+        transactions.filter { it.inTotals && it.amount < 0 && it.month == month && it.big == big }
+            .groupBy { it.mid }.map { (k, v) -> k to -v.sumOf { it.amount } }.sortedByDescending { it.second }
+
+    /** その月の明細（新しい順） */
+    fun monthTransactions(month: String): List<Tx> = transactions.filter { it.month == month }
+
+    /** 予算の合計と、その月の予算対象の支出 */
+    fun budgetTotal(month: String): Pair<Long, Long> {
+        val rows = budgetRows(month)
+        return rows.sumOf { it.budget } to rows.sumOf { it.actual }
+    }
+
+    /** 口座を種別ごとにまとめる（銀行・証券・年金・カード…の順） */
+    val accountGroups: List<Pair<String, List<Account>>> by lazy {
+        val order = listOf("銀行", "証券", "年金", "電子マネー", "ポイント", "暗号資産", "カード")
+        accounts.groupBy { it.type }.toList().sortedBy { (k, _) -> order.indexOf(k).let { if (it < 0) 99 else it } }
+    }
+
+    /** 資産の種類ごとの合計（保有資産から。多い順） */
+    val holdingsByKind: List<Pair<String, Long>> by lazy {
+        holdings.groupBy { it.kind }.map { (k, v) -> k to v.sumOf { it.value } }.filter { it.second != 0L }.sortedByDescending { it.second }
+    }
+
     companion object {
         private fun num(s: String?): Long? = s?.replace(",", "")?.replace("円", "")?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { it.toDoubleOrNull()?.toLong() }

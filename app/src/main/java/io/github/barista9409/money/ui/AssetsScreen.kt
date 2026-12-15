@@ -14,45 +14,68 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.barista9409.money.data.KINDS
 import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Yen
 
 @Composable
 fun AssetsScreen(d: MoneyData, onOpenAccount: (String) -> Unit) {
-    var kind by remember { mutableStateOf<String?>(null) }
-    val kinds = remember(d) { d.holdings.map { it.kind }.distinct() }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        Section("保有資産", action = { Picker(kind, listOf<String?>(null) + kinds, { it ?: "すべて" }, { kind = it }) }) {
-            Column {
-                val rows = d.holdings.filter { kind == null || it.kind == kind }.sortedByDescending { it.value }
-                Text("合計 ${Yen.yen(rows.sumOf { it.value })}", style = MaterialTheme.typography.labelLarge)
-                rows.forEach { h ->
-                    LineRow(h.name, { Column {
-                        Amount(h.value)
-                        h.profit?.let { Text(Yen.signed(it), style = MaterialTheme.typography.labelSmall, color = if (it >= 0) Good else Bad) }
-                    } }, sub = "${h.kind}・${h.institution}")
-                    HorizontalDivider()
-                }
-            }
+    var openKind by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        val last = d.latest
+        HeroCard("資産総額", last?.let { Yen.yen(it.total) } ?: "—") {
+            Text("負債 ${Yen.yen(d.totalDebt)}　純資産 ${Yen.yen(d.netWorth)}", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer)
+            val ya = d.yearAgoMonthEnd()
+            if (last != null && ya != null) Text("1年前の月末から ${Yen.signed(last.total - ya.total)}円", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
-        Section("登録口座（${d.accounts.size}件）") {
+        HistorySection("資産推移", d, d.history)
+        Section("資産の内訳") {
             Column {
-                Text("押すと、その口座の入出金を家計簿で開きます", style = MaterialTheme.typography.labelSmall,
+                Text("種類を押すと、銘柄・口座ごとの明細を表示します", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                d.accounts.forEach { a ->
-                    val name = d.accountNames.firstOrNull { it == a.name } ?: d.accountNames.firstOrNull { it.startsWith(a.name.substringBefore(" (")) }
-                    Column(Modifier.fillMaxWidth().clickable(enabled = name != null) { name?.let(onOpenAccount) }) {
-                        LineRow(a.name, { Text(a.balance?.let { Yen.yen(it) } ?: "—") }, sub = "${a.type}・登録 ${a.registered}")
+                val kinds = d.holdingsByKind
+                val total = kinds.sumOf { it.second }
+                kinds.forEach { (k, v) ->
+                    ShareRow(k, v, total, seriesColor(KINDS.indexOf(k).coerceAtLeast(0)), onClick = { openKind = if (openKind == k) null else k })
+                    if (openKind == k) {
+                        Column(Modifier.padding(start = 8.dp, bottom = 8.dp)) {
+                            d.holdings.filter { it.kind == k }.sortedByDescending { it.value }.forEach { h ->
+                                LineRow(h.name, { Column(horizontalAlignment = Alignment.End) {
+                                    Amount(h.value)
+                                    h.profit?.let { Text("損益 " + Yen.signed(it), style = MaterialTheme.typography.labelSmall, color = if (it >= 0) Good else Bad) }
+                                } }, sub = h.institution)
+                                HorizontalDivider()
+                            }
+                        }
                     }
-                    HorizontalDivider()
                 }
             }
         }
-        Section("負債（合計 ${Yen.yen(d.totalDebt)}）") {
+        Section("口座") {
             Column {
-                d.liabilities.forEach { l ->
+                Text("口座を押すと、その口座の入出金を表示します", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                d.accountGroups.forEach { (type, list) ->
+                    Text(type + if (type != "カード") "　" + Yen.yen(list.sumOf { it.balance ?: 0L }) else "",
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+                    list.forEach { a ->
+                        val name = d.accountNames.firstOrNull { it == a.name }
+                        Column(Modifier.fillMaxWidth().clickable(enabled = name != null) { name?.let(onOpenAccount) }) {
+                            LineRow(a.name, { Text(a.balance?.let { Yen.yen(it) } ?: "—") }, sub = "登録 ${a.registered}")
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+        Section("負債 ${Yen.yen(d.totalDebt)}") {
+            Column {
+                d.liabilities.filter { it.balance != 0L }.forEach { l ->
                     LineRow(l.name, { Amount(l.balance) }, sub = "${l.kind}・${l.institution}")
                     HorizontalDivider()
                 }

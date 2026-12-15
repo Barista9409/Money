@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,13 +50,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.barista9409.money.ui.AnalysisScreen
 import io.github.barista9409.money.ui.AssetsScreen
-import io.github.barista9409.money.ui.BudgetScreen
-import io.github.barista9409.money.ui.GroupsScreen
-import io.github.barista9409.money.ui.KakeiboScreen
+import io.github.barista9409.money.ui.HomeScreen
 import io.github.barista9409.money.ui.MainViewModel
-import io.github.barista9409.money.ui.OverviewScreen
-import io.github.barista9409.money.ui.SettingsScreen
+import io.github.barista9409.money.ui.MoreScreen
+import io.github.barista9409.money.ui.TxScreen
 import io.github.barista9409.money.update.Updater
 
 class MainActivity : ComponentActivity() {
@@ -89,34 +87,38 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    Overview("概要", Icons.Default.Home),
-    Kakeibo("家計簿", Icons.Default.ReceiptLong),
-    Budget("予算", Icons.Default.Savings),
-    Groups("グループ", Icons.Default.Groups),
+    Home("ホーム", Icons.Default.Home),
+    Tx("入出金", Icons.AutoMirrored.Filled.ReceiptLong),
+    Analysis("分析", Icons.Default.PieChart),
     Assets("資産", Icons.Default.AccountBalance),
-    Settings("設定", Icons.Default.Settings),
+    More("その他", Icons.Default.Menu),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Overview) }
-    var accountFilter by remember { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var txAccount by remember { mutableStateOf<String?>(null) }
+    var anMonth by remember { mutableStateOf<String?>(null) }
+    var anCat by remember { mutableStateOf<String?>(null) }
+    var openSettings by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     val ctx = LocalContext.current
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
-    LaunchedEffect(openUpdate) { if (openUpdate) tab = Tab.Settings }
+    LaunchedEffect(openUpdate) { if (openUpdate) { tab = Tab.More; openSettings = true } }
+    LaunchedEffect(vm.hasToken) { if (!vm.hasToken && vm.data == null) { tab = Tab.More; openSettings = true } }
     // 起動時、前回の確認から12時間以上たっていれば新しい版を確認する
     LaunchedEffect(Unit) {
         val s = Settings(ctx)
         if (s.autoUpdateCheck && System.currentTimeMillis() - s.lastUpdateCheck > 12 * 3600_000L) {
-            runCatching { Updater(ctx).check() }.getOrNull()?.let { vm.message = "新しい版 ${it.versionName} があります（設定 → アップデート）" }
+            runCatching { Updater(ctx).check() }.getOrNull()?.let { vm.message = "新しい版 ${it.versionName} があります（その他 → 設定）" }
         }
     }
+    fun go(t: Tab) { tab = t; if (t != Tab.Tx) txAccount = null; if (t != Tab.Analysis) { anMonth = null; anCat = null }; if (t != Tab.More) openSettings = false }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == Tab.Overview) "Money" else tab.label) },
+                title = { Text(if (tab == Tab.Home) "Money" else tab.label) },
                 actions = {
                     if (vm.syncing) CircularProgressIndicator(Modifier.padding(12.dp))
                     else IconButton(onClick = { vm.sync() }) { Icon(Icons.Default.Refresh, "更新") }
@@ -127,7 +129,7 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
             NavigationBar {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
-                        selected = tab == t, onClick = { tab = t; if (t != Tab.Kakeibo) accountFilter = null },
+                        selected = tab == t, onClick = { go(t) },
                         icon = { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) },
                     )
                 }
@@ -137,26 +139,27 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             val d = vm.data
-            if (tab == Tab.Settings) {
-                SettingsScreen(vm, onScreenshots)
+            if (tab == Tab.More) {
+                MoreScreen(vm, openSettings, onScreenshots)
             } else if (d == null) {
                 Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (vm.syncing) { CircularProgressIndicator(); Text("データを受け取っています…") }
                     else {
                         Text(if (vm.hasToken) "まだデータがありません" else "はじめに、設定で GitHub の鍵を入れてください",
                             style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = { if (vm.hasToken) vm.sync() else tab = Tab.Settings }, Modifier.padding(top = 16.dp)) {
+                        Button(onClick = { if (vm.hasToken) vm.sync() else { tab = Tab.More; openSettings = true } }, Modifier.padding(top = 16.dp)) {
                             Text(if (vm.hasToken) "読み込む" else "設定を開く")
                         }
                     }
                 }
             } else when (tab) {
-                Tab.Overview -> OverviewScreen(d)
-                Tab.Kakeibo -> KakeiboScreen(d, accountFilter)
-                Tab.Budget -> BudgetScreen(d)
-                Tab.Groups -> GroupsScreen(d)
-                Tab.Assets -> AssetsScreen(d) { accountFilter = it; tab = Tab.Kakeibo }
-                Tab.Settings -> {}
+                Tab.Home -> HomeScreen(d,
+                    onGo = { when (it) { "tx" -> go(Tab.Tx); "analysis" -> go(Tab.Analysis); else -> go(Tab.Assets) } },
+                    onOpenCategory = { m, c -> go(Tab.Analysis); anMonth = m; anCat = c })
+                Tab.Tx -> TxScreen(d, txAccount) { txAccount = it }
+                Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
+                Tab.Assets -> AssetsScreen(d) { go(Tab.Tx); txAccount = it }
+                Tab.More -> {}
             }
         }
     }
