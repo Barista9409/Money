@@ -12,6 +12,7 @@ import java.net.URL
 
 /**
  * Money-data（非公開リポジトリ）から CSV を読む。読むだけで、書き込みはしない。
+ * corrections/transfers.csv があれば、そこに挙がった明細を振替として扱う。
  * 受け取ったファイルは端末の中（アプリ専用の領域）に控え、通信できないときもそれを表示する。
  * 中身は Git の sha で決まるので、変わっていないファイルは二度取りに行かない。
  */
@@ -45,7 +46,9 @@ class DataSource(private val context: Context) {
         }
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
         val prefix = "moneyforward/$snapshot/"
-        val files = all.filterKeys { it.startsWith(prefix) && it.endsWith(".csv") }.mapKeys { it.key.removePrefix(prefix) }
+        val files = all.filterKeys { it.startsWith(prefix) && it.endsWith(".csv") }.mapKeys { it.key.removePrefix(prefix) }.toMutableMap()
+        // 振替の判定（取得日によらない）も一緒に受け取る
+        all[CORRECTIONS]?.let { files[CORRECTIONS] = it }
         var fetched = 0
         for ((_, sha) in files) {
             val f = File(blobs, sha)
@@ -76,6 +79,7 @@ class DataSource(private val context: Context) {
         }
         val tx = files.keys.filter { it.startsWith("transactions/") }.sorted()
             .flatMap { MoneyData.parseTransactions(read(files.getValue(it))) }
+            .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
             .sortedWith(compareByDescending<Tx> { it.date }.thenBy { it.id })
         return MoneyData(
             snapshot = snapshot,
@@ -139,6 +143,7 @@ class DataSource(private val context: Context) {
     }
 
     companion object {
+        const val CORRECTIONS = "corrections/transfers.csv"
         private val SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/asset_history\\.csv$")
 
         /** いちばん新しい取得日のフォルダ名 */

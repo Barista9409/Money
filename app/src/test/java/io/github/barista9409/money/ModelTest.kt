@@ -56,6 +56,32 @@ class ModelTest {
         assertEquals(500L, f.getValue("2026-10").expense)
     }
 
+    @Test fun correctionsMakeTransfersAndRefundsReduceSpending() {
+        val text = """
+            計算対象,日付,内容,金額（円）,保有金融機関,大項目,中項目,メモ,振替,ID
+            1,2026/11/01,振込 見本 太郎,100000,見本銀行B,未分類,未分類,,0,b1
+            1,2026/11/01,見本銀行B へ振込,-100000,見本銀行A,未分類,未分類,,0,b2
+            1,2026/11/03,見本カード 引き落とし,-20000,見本銀行A,現金・カード,カード引き落とし,,0,b3
+            1,2026/11/05,見本スーパー,-5000,見本カード,食費,食料品,,0,b4
+            1,2026/11/06,見本スーパー 返品,1000,見本カード,食費,食料品,,0,b5
+            1,2026/11/25,給与,300000,見本銀行A,収入,給与,,0,b6
+        """.trimIndent()
+        val corrections = """
+            ID,判定,理由,日付,内容,金額,保有金融機関
+            b1,振替,口座間の移動（見本銀行A→見本銀行B）,,,,
+            b2,振替,口座間の移動（見本銀行A→見本銀行B）,,,,
+            b3,振替,カードの引き落とし,,,,
+        """.trimIndent()
+        val tx = MoneyData.applyCorrections(MoneyData.parseTransactions(text), corrections)
+        val d = data().copy(transactions = tx)
+        val f = d.monthFlow("2026-11")
+        assertEquals(300000L, f.income)
+        assertEquals(4000L, f.expense)  // 5000 の買い物から 1000 の返品を引く
+        assertEquals(listOf("食費" to 4000L), d.expenseByCategory("2026-11"))
+        assertEquals("カードの引き落とし", tx.first { it.id == "b3" }.note)
+        assertEquals(tx, MoneyData.applyCorrections(tx, null))
+    }
+
     @Test fun budgetAndSearch() {
         val d = data()
         val b = d.budgetRows("2026-11").single()

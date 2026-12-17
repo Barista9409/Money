@@ -75,8 +75,8 @@ fun TxScreen(d: MoneyData, account: String?, onAccountChange: (String?) -> Unit)
                 val f = d.monthFlow(month)
                 Section("${monthLabel(month)}の収支") { FlowSummary(f.income, f.expense) }
             } else {
-                val inc = rows.filter { it.inTotals && it.amount > 0 }.sumOf { it.amount }
-                val exp = -rows.filter { it.inTotals && it.amount < 0 }.sumOf { it.amount }
+                val inc = rows.filter { it.inTotals && it.isIncome }.sumOf { it.amount }
+                val exp = rows.filter { it.inTotals && !it.isIncome }.sumOf { it.spend }
                 Section("全期間から ${Yen.fmt(rows.size.toLong())}件" + if (rows.size > shown.size) "（新しい順に${shown.size}件を表示）" else "") {
                     Column {
                         FlowSummary(inc, exp)
@@ -132,7 +132,7 @@ fun TxLine(t: Tx, compact: Boolean = false) {
             Text(
                 listOfNotNull(
                     if (compact) t.date.drop(5) else null, "${t.big}・${t.mid}", t.account,
-                    t.memo.takeIf { it.isNotBlank() }, if (t.transfer) "振替" else null, if (!t.counted) "計算対象外" else null,
+                    t.memo.takeIf { it.isNotBlank() }, if (t.transfer) t.note.ifBlank { "振替" } else null, if (!t.counted) "計算対象外" else null,
                 ).joinToString("　"),
                 style = MaterialTheme.typography.labelSmall, color = dim, maxLines = 1,
             )

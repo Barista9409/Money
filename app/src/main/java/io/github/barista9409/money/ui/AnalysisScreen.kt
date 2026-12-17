@@ -72,7 +72,7 @@ private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
                                 }
                             }
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            d.monthTransactions(month).filter { it.big == k && it.inTotals && it.amount < 0 }.forEach { TxLine(it, compact = true) }
+                            d.monthTransactions(month).filter { it.big == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
                             Text("${k}の月別の推移", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                             val t = d.categoryTrend(k).takeLast(24)
                             Bars(t.map { it.first }, t.map { it.second }, aName = k, aColor = catStyle(k).color)

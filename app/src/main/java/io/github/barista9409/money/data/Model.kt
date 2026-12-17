@@ -21,10 +21,16 @@ data class Tx(
     val transfer: Boolean,
     val counted: Boolean,
     val id: String,
+    /** アプリが振替と判定したときの理由（corrections/transfers.csv から） */
+    val note: String = "",
 ) {
     val month: String get() = date.take(7).replace('/', '-')
     /** 集計に入る（計算対象で、振替でない） */
     val inTotals: Boolean get() = counted && !transfer
+    /** 収入として数える（「収入」か「未分類」の入金）。ほかの大項目の入金は返金なので、支出から差し引く */
+    val isIncome: Boolean get() = amount > 0 && (big == "収入" || big == "未分類")
+    /** 支出として数える額（返金はマイナス） */
+    val spend: Long get() = if (isIncome) 0 else -amount
 }
 
 data class Holding(val id: String, val kind: String, val name: String, val value: Long, val profit: Long?, val institution: String)
@@ -80,28 +86,28 @@ data class MoneyData(
         for (t in transactions) {
             if (!t.inTotals) continue
             val a = m.getOrPut(t.month) { LongArray(2) }
-            if (t.amount >= 0) a[0] += t.amount else a[1] -= t.amount
+            if (t.isIncome) a[0] += t.amount else a[1] += t.spend
         }
         m.map { (k, v) -> MonthFlow(k, v[0], v[1]) }
     }
 
     /** その月の大項目ごとの支出（多い順） */
     fun expenseByCategory(month: String): List<Pair<String, Long>> =
-        transactions.filter { it.inTotals && it.amount < 0 && it.month == month }
-            .groupBy { it.big }.map { (k, v) -> k to -v.sumOf { it.amount } }
-            .sortedByDescending { it.second }
+        transactions.filter { it.inTotals && !it.isIncome && it.month == month }
+            .groupBy { it.big }.map { (k, v) -> k to v.sumOf { it.spend } }
+            .filter { it.second > 0 }.sortedByDescending { it.second }
 
     /** 大項目ごとの月別支出（全期間の月をそろえる） */
     fun categoryTrend(big: String): List<Pair<String, Long>> {
-        val sums = transactions.filter { it.inTotals && it.amount < 0 && it.big == big }
-            .groupBy { it.month }.mapValues { (_, v) -> -v.sumOf { it.amount } }
+        val sums = transactions.filter { it.inTotals && !it.isIncome && it.big == big }
+            .groupBy { it.month }.mapValues { (_, v) -> v.sumOf { it.spend } }
         return months.map { it to (sums[it] ?: 0L) }
     }
 
     /** 支出のある大項目（全期間の合計が多い順） */
     val expenseCategories: List<String> by lazy {
-        transactions.filter { it.inTotals && it.amount < 0 }.groupBy { it.big }
-            .map { (k, v) -> k to -v.sumOf { it.amount } }.sortedByDescending { it.second }.map { it.first }
+        transactions.filter { it.inTotals && !it.isIncome }.groupBy { it.big }
+            .map { (k, v) -> k to v.sumOf { it.spend } }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
     }
 
     fun yearlyFlow(): List<Triple<String, Long, Long>> =
@@ -150,8 +156,8 @@ data class MoneyData(
 
     /** その月・大項目の中項目ごとの支出（多い順） */
     fun midBreakdown(month: String, big: String): List<Pair<String, Long>> =
-        transactions.filter { it.inTotals && it.amount < 0 && it.month == month && it.big == big }
-            .groupBy { it.mid }.map { (k, v) -> k to -v.sumOf { it.amount } }.sortedByDescending { it.second }
+        transactions.filter { it.inTotals && !it.isIncome && it.month == month && it.big == big }
+            .groupBy { it.mid }.map { (k, v) -> k to v.sumOf { it.spend } }.filter { it.second > 0 }.sortedByDescending { it.second }
 
     /** その月の明細（新しい順） */
     fun monthTransactions(month: String): List<Tx> = transactions.filter { it.month == month }
@@ -189,6 +195,17 @@ data class MoneyData(
                 date = c[1], content = c[2], amount = num(c[3]) ?: return@mapNotNull null, account = c[4],
                 big = c[5], mid = c[6], memo = c[7], transfer = c[8] == "1", counted = c[0] == "1", id = c[9],
             )
+        }
+
+        /**
+         * 振替の判定（Money-data の corrections/transfers.csv）を当てる。
+         * マネーフォワードが収入・支出に数えていた「自分の口座どうしの移動」を振替にする
+         */
+        fun applyCorrections(tx: List<Tx>, text: String?): List<Tx> {
+            if (text.isNullOrBlank()) return tx
+            val fix = Csv.records(text).filter { it["判定"] == "振替" }.associate { it["ID"].orEmpty() to it["理由"].orEmpty() }
+            if (fix.isEmpty()) return tx
+            return tx.map { t -> fix[t.id]?.let { t.copy(transfer = true, note = it.ifBlank { "振替" }) } ?: t }
         }
 
         fun parseHoldings(text: String) = Csv.records(text).map {
