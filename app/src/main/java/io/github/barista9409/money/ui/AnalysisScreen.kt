@@ -1,5 +1,6 @@
 package io.github.barista9409.money.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -106,13 +107,31 @@ private fun Trend(d: MoneyData) {
                         Text(s, Modifier.weight(w), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                var openYears by remember(d) { mutableStateOf(setOf<String>()) }
                 d.yearlyFlow().forEach { (y, inc, exp) ->
+                    val isOpen = y in openYears
                     HorizontalDivider()
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Text(y, Modifier.weight(0.6f))
+                    Row(
+                        Modifier.fillMaxWidth().clickable { openYears = if (isOpen) openYears - y else openYears + y }
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Text((if (isOpen) "▾ " else "▸ ") + y, Modifier.weight(0.6f))
                         Text(Yen.short(inc), Modifier.weight(1f))
                         Text(Yen.short(exp), Modifier.weight(1f))
                         Text(Yen.short(inc - exp), Modifier.weight(1f), color = if (inc >= exp) Good else Bad)
+                    }
+                    if (isOpen) {
+                        // その年の月別（新しい月から）
+                        d.monthlyFlow.filter { it.month.startsWith(y) }.sortedByDescending { it.month }.forEach { m ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                Text("　" + m.month.takeLast(2).trimStart('0') + "月", Modifier.weight(0.6f),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(Yen.short(m.income), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Text(Yen.short(m.expense), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Text(Yen.short(m.income - m.expense), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                    color = if (m.income >= m.expense) Good else Bad)
+                            }
+                        }
                     }
                 }
             }
