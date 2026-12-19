@@ -29,6 +29,13 @@
             </intent-filter>
         </activity>
 
+        <!-- マネーフォワードのログイン。ほかのアプリへ切り替えても途中の画面が消えないよう、回転などで作り直さない -->
+        <activity
+            android:name=".sync.MfLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />

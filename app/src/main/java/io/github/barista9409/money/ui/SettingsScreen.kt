@@ -31,6 +31,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.sync.MfClient
+import io.github.barista9409.money.sync.MfLoginActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.barista9409.money.sync.MfSyncWorker
 import io.github.barista9409.money.update.UpdateInfo
 import io.github.barista9409.money.update.UpdateWorker
@@ -57,9 +61,11 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
     var wifiOnly by remember { mutableStateOf(s.updateWifiOnly) }
     var noShots by remember { mutableStateOf(s.blockScreenshots) }
     val fmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN) }
-    var mfLogin by remember { mutableStateOf(false) }
+    var mfState by rememberSaveable { mutableStateOf<String?>(null) }
+    val mfLoginLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        mfState = if (r.resultCode == android.app.Activity.RESULT_OK) "ログインしました" else null
+    }
     var mfAuto by remember { mutableStateOf(s.mfAutoSync) }
-    var mfState by remember { mutableStateOf<String?>(null) }
 
     fun install(info: UpdateInfo) {
         if (!updater.canInstall()) {
@@ -117,7 +123,7 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { mfLogin = true }) { Text("ログイン") }
+                    OutlinedButton(onClick = { mfLoginLauncher.launch(Intent(ctx, MfLoginActivity::class.java)) }) { Text("ログイン") }
                     Button(onClick = { vm.mfSync() }, enabled = vm.hasToken && !vm.mfSyncing) { Text("今すぐ同期") }
                     TextButton(onClick = { MfClient.logout(); mfState = "ログアウトしました" }) { Text("ログアウト") }
                 }
@@ -171,8 +177,6 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
             ToggleRow("スクリーンショットを禁止する", noShots) { noShots = it; s.blockScreenshots = it; onScreenshotsChanged() }
         }
     }
-
-    if (mfLogin) MfLoginDialog { ok -> mfLogin = false; if (ok) mfState = "ログインしました" }
 
     if (confirmForget) AlertDialog(
         onDismissRequest = { confirmForget = false },
