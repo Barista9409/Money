@@ -33,7 +33,11 @@ data class Tx(
     val spend: Long get() = if (isIncome) 0 else -amount
 }
 
-data class Holding(val id: String, val kind: String, val name: String, val value: Long, val profit: Long?, val institution: String)
+/** 保有資産。dayChange は前日比（マネーフォワードの画面にあるときだけ） */
+data class Holding(val id: String, val kind: String, val name: String, val value: Long, val profit: Long?, val institution: String, val dayChange: Long? = null) {
+    /** 取得日をまたいで同じ銘柄を見分ける鍵 */
+    val key: String get() = "$kind|$name|$institution"
+}
 data class Account(val name: String, val type: String, val balance: Long?, val registered: String)
 data class Liability(val id: String, val kind: String, val name: String, val institution: String, val balance: Long)
 data class Member(val group: String, val institution: String, val subAccount: String)
@@ -53,6 +57,8 @@ data class MoneyData(
     val accounts: List<Account>,
     val liabilities: List<Liability>,
     val budgets: List<Budget>,
+    /** 取得日ごとの保有資産（moneyforward/<取得日>/holdings.csv。古い順）。値動きを見るのに使う */
+    val holdingHistory: List<Pair<String, List<Holding>>> = emptyList(),
 ) {
     val latest: HistoryPoint? get() = history.lastOrNull()
     val totalDebt: Long get() = liabilities.sumOf { it.balance }
@@ -227,7 +233,8 @@ data class MoneyData(
         }
 
         fun parseHoldings(text: String) = Csv.records(text).map {
-            Holding(it["ID"].orEmpty(), it["種類"].orEmpty(), it["名称"].orEmpty(), num(it["評価額"]) ?: 0, num(it["評価損益"]), it["保有金融機関"].orEmpty())
+            Holding(it["ID"].orEmpty(), it["種類"].orEmpty(), it["名称"].orEmpty(), num(it["評価額"]) ?: 0, num(it["評価損益"]), it["保有金融機関"].orEmpty(),
+                num(it["前日比"]))
         }
 
         fun parseAccounts(text: String) = Csv.records(text).map {

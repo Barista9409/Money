@@ -261,6 +261,97 @@ object Insights {
         }.sortedByDescending { it.value }
     }
 
+    // ───── 固定費・変動費の推移 ─────
+
+    /** 月ごとの支出を、予算の区分（固定費・変動費）で分けたもの。予算のない項目（現金・カード、特別な支出など）は other */
+    data class ExpenseMix(val month: String, val income: Long, val fixed: Long, val variable: Long, val other: Long) {
+        val expense: Long get() = fixed + variable + other
+        val savingsRate: Double? get() = if (income > 0) (income - expense).toDouble() / income else null
+    }
+
+    fun expenseMix(d: MoneyData, today: LocalDate, n: Int = 0): List<ExpenseMix> {
+        val kindOf = d.budgets.associate { it.big to it.kind }
+        val months = completeFlows(d, today, n)
+        val want = months.map { it.month }.toSet()
+        val m = HashMap<String, LongArray>()
+        for (t in d.transactions) {
+            if (!t.inTotals || t.isIncome || t.month !in want) continue
+            val a = m.getOrPut(t.month) { LongArray(3) }
+            when (kindOf[t.big]) { "固定費" -> a[0] += t.spend; "変動費" -> a[1] += t.spend; else -> a[2] += t.spend }
+        }
+        return months.map { f -> val a = m[f.month] ?: LongArray(3); ExpenseMix(f.month, f.income, a[0], a[1], a[2]) }
+    }
+
+    // ───── 有価証券 ─────
+
+    /** 資産推移の点の日付（月末の点はその月の最後の日） */
+    private fun dayOf(p: HistoryPoint): LocalDate? = runCatching {
+        if (p.monthEnd) YearMonth.parse(p.date).atEndOfMonth() else LocalDate.parse(p.date)
+    }.getOrNull()
+
+    data class Securities(val value: Long, val profit: Long?, val dayChange: Long?, val changes: List<Pair<String, Long>>) {
+        val cost: Long? get() = profit?.let { value - it }
+        val rate: Double? get() = cost?.takeIf { it > 0 }?.let { (profit ?: 0).toDouble() / it }
+    }
+
+    /**
+     * 有価証券（株式・投資信託・暗号資産）の今の評価と、資産推移から見た前日・1週間・1か月・1年の変化（入金を含む）
+     */
+    fun securities(d: MoneyData): Securities? {
+        val hs = d.holdings.filter { it.kind in INVEST_KINDS }
+        if (hs.isEmpty()) return null
+        val profits = hs.mapNotNull { it.profit }
+        val days = hs.mapNotNull { it.dayChange }
+        val last = d.latest
+        val changes = mutableListOf<Pair<String, Long>>()
+        val lastDay = last?.let(::dayOf)
+        if (last != null && lastDay != null) {
+            fun v(p: HistoryPoint) = INVEST_KINDS.sumOf { p.parts[it] ?: 0L }
+            for ((label, back) in listOf("前日" to 1L, "1週間" to 7L, "1か月" to 30L, "1年" to 365L)) {
+                val target = lastDay.minusDays(back)
+                val p = d.history.dropLast(1).lastOrNull { q -> dayOf(q)?.let { !it.isAfter(target) } == true } ?: continue
+                // 前日は、すぐ前の日次の点があるときだけ
+                if (back == 1L && (p.monthEnd || dayOf(p)!!.isBefore(lastDay.minusDays(4)))) continue
+                changes += label to (v(last) - v(p))
+            }
+        }
+        return Securities(hs.sumOf { it.value }, if (profits.isEmpty()) null else profits.sum(), if (days.isEmpty()) null else days.sum(), changes)
+    }
+
+    /** 有価証券の評価額の推移（日次の点、直近 n 日）。日次がなければ月末の点 */
+    fun securitiesTrend(d: MoneyData, days: Long): List<Pair<String, Long>> {
+        val last = d.latest?.let(::dayOf) ?: return emptyList()
+        val from = last.minusDays(days)
+        val pts = d.history.filter { p -> dayOf(p)?.let { !it.isBefore(from) } == true }
+        val daily = pts.filter { !it.monthEnd }
+        val use = if (daily.size >= 5) daily else pts
+        return use.map { p -> p.date to INVEST_KINDS.sumOf { p.parts[it] ?: 0L } }
+    }
+
+    /**
+     * 銘柄ごとの値動き。評価損益の差を見るので、買い増し・売却の分は入らない（値動きだけ）。
+     * prev は前回の取得日、month は1か月以上前でいちばん近い取得日との比較
+     */
+    data class HoldingMove(val h: Holding, val prevDate: String?, val prevMove: Long?, val monthDate: String?, val monthMove: Long?) {
+        val rate: Double? get() = profitRate(h)
+    }
+
+    fun holdingMoves(d: MoneyData): List<HoldingMove> {
+        val hist = d.holdingHistory
+        val latestDate = hist.lastOrNull()?.first
+        val older = hist.filter { latestDate == null || it.first < latestDate }
+        val monthLimit = latestDate?.let { runCatching { LocalDate.parse(it).minusDays(30).toString() }.getOrNull() }
+        val prev = older.lastOrNull()
+        val month = monthLimit?.let { lim -> older.lastOrNull { it.first <= lim } }
+        fun find(snap: Pair<String, List<Holding>>?, h: Holding) = snap?.second?.firstOrNull { it.key == h.key }
+        return d.holdings.filter { it.kind in INVEST_KINDS }.sortedByDescending { it.value }.map { h ->
+            val p = find(prev, h); val m = find(month, h)
+            HoldingMove(h,
+                prev?.first?.takeIf { p != null }, if (p?.profit != null && h.profit != null) h.profit - p.profit else null,
+                month?.first?.takeIf { m != null }, if (m?.profit != null && h.profit != null) h.profit - m.profit else null)
+        }
+    }
+
     // ───── 将来の見込み ─────
 
     /** 毎月の積立（直近1年の終わった月の、収入−支出の平均。マイナスなら0） */

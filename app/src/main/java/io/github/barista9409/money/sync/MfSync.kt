@@ -138,8 +138,8 @@ object MfSync {
 
         // 保有資産・負債：読めたときだけ入れ替える
         if (f.holdings.isNotEmpty()) {
-            val h = listOf(listOf("ID", "種類", "名称", "評価額", "評価損益", "保有金融機関")) +
-                f.holdings.mapIndexed { i, x -> listOf((i + 1).toString(), x.kind, x.name, x.value.toString(), x.profit?.toString().orEmpty(), x.institution) }
+            val h = listOf(listOf("ID", "種類", "名称", "評価額", "評価損益", "保有金融機関", "前日比")) +
+                f.holdings.mapIndexed { i, x -> listOf((i + 1).toString(), x.kind, x.name, x.value.toString(), x.profit?.toString().orEmpty(), x.institution, x.dayChange?.toString().orEmpty()) }
             put("holdings.csv", Csv.write(h))
         }
         if (f.liabilities.isNotEmpty()) {

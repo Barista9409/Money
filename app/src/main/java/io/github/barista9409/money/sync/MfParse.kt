@@ -11,7 +11,7 @@ import java.nio.charset.Charset
  */
 object MfParse {
     data class Day(val date: String, val total: Long, val parts: Map<String, Long>)
-    data class Holding(val kind: String, val name: String, val value: Long, val profit: Long?, val institution: String)
+    data class Holding(val kind: String, val name: String, val value: Long, val profit: Long?, val institution: String, val dayChange: Long? = null)
     data class Liability(val kind: String, val name: String, val institution: String, val balance: Long)
 
     /** 資産推移の列（Money-data の asset_history.csv と同じ並び） */
@@ -109,12 +109,14 @@ object MfParse {
             val instIdx = col(head, "保有金融機関", "金融機関")
             if (nameIdx < 0 || valIdx < 0) continue
             val profitIdx = head.indexOfFirst { it.contains("評価損益") && !it.contains("率") }
+            val dayIdx = head.indexOfFirst { it.contains("前日比") && !it.contains("率") }
             for (r in rows) {
                 val name = r.getOrNull(nameIdx).orEmpty()
                 val v = r.getOrNull(valIdx)?.let(::yen) ?: continue
                 if (name.isBlank() || name.startsWith("合計")) continue
                 out += Holding(kind, name, v, if (profitIdx >= 0) r.getOrNull(profitIdx)?.let(::yen) else null,
-                    if (instIdx >= 0) r.getOrNull(instIdx).orEmpty() else "")
+                    if (instIdx >= 0) r.getOrNull(instIdx).orEmpty() else "",
+                    if (dayIdx >= 0) r.getOrNull(dayIdx)?.let(::yen) else null)
             }
         }
         return out

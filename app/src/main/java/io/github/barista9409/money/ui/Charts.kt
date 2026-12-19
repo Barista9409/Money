@@ -267,6 +267,59 @@ fun Bars(
     }
 }
 
+/** 積み上げの棒グラフ。series[k][i] は i 番目の棒の k 番目の値。extra は吹き出しに足す行 */
+@Composable
+fun StackedBars(
+    labels: List<String>,
+    series: List<List<Long>>,
+    names: List<String>,
+    colors: List<Color>,
+    modifier: Modifier = Modifier,
+    height: Dp = 190.dp,
+    extra: (Int) -> String? = { null },
+) {
+    val n = labels.size
+    var sel by remember(labels) { mutableStateOf<Int?>(null) }
+    if (n == 0 || series.isEmpty()) { Text("データがありません", modifier.padding(16.dp)); return }
+    val totals = (0 until n).map { i -> series.sumOf { it[i].coerceAtLeast(0) } }
+    val max = (totals.maxOrNull() ?: 1L).coerceAtLeast(1L) * 1.08f
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    Column(modifier) {
+        Note("なぞると月ごとの内訳")
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.fillMaxWidth().height(height).padding(top = 12.dp).scrub(n, true) { sel = it }) {
+                val w = size.width; val h = size.height
+                grid(grid)
+                val slot = w / n
+                val gap = slot * (if (n > 40) 0.12f else 0.2f)
+                val bw = slot - gap * 2
+                val r = CornerRadius((bw / 2).coerceAtMost(10f))
+                for (i in 0 until n) {
+                    var y = h
+                    val x0 = slot * i + gap
+                    val top = series.indices.lastOrNull { series[it][i] > 0 }
+                    for (k in series.indices) {
+                        val v = series[k][i].coerceAtLeast(0)
+                        if (v == 0L) continue
+                        val hh = h * v / max
+                        val rr = if (k == top) RoundRect(x0, y - hh, x0 + bw, y, r, r, CornerRadius.Zero, CornerRadius.Zero)
+                        else RoundRect(x0, y - hh, x0 + bw, y, CornerRadius.Zero, CornerRadius.Zero, CornerRadius.Zero, CornerRadius.Zero)
+                        drawPath(Path().apply { addRoundRect(rr) }, if (sel == null || sel == i) colors[k] else colors[k].copy(alpha = 0.35f))
+                        y -= hh + 1.5f
+                    }
+                }
+            }
+            sel?.let { i ->
+                Tooltip((i + 0.5f) / n, listOfNotNull("${labels[i]}  ${Yen.yen(totals[i])}" to null) +
+                    series.indices.reversed().map { "${names[it]} ${Yen.yen(series[it][i])}" to colors[it] } +
+                    listOfNotNull(extra(i)?.let { it to null }))
+            }
+        }
+        AxisRow(labels.first(), if (n > 2) labels[n / 2] else null, labels.last())
+        Legend(names, colors)
+    }
+}
+
 /**
  * 折れ線グラフ（複数の系列）。最初の系列の下をグラデーションで塗る。
  * 指でなぞった点の値を吹き出しで出す。base を渡すと、その値に点線を引く（目安など）
@@ -281,14 +334,19 @@ fun Lines(
     modifier: Modifier = Modifier,
     height: Dp = 180.dp,
     base: Double? = null,
+    fromZero: Boolean = true,
     axisLabel: (Int) -> String = { labels[it] },
 ) {
     val n = labels.size
     var sel by remember(labels) { mutableStateOf<Int?>(null) }
     if (n < 2 || series.isEmpty()) { Text("データがありません", modifier.padding(16.dp)); return }
     val vals = series.flatten() + listOfNotNull(base)
-    val hi = vals.maxOrNull() ?: 1.0
-    val lo = (vals.minOrNull() ?: 0.0).coerceAtMost(0.0)
+    val hi0 = vals.maxOrNull() ?: 1.0
+    val lo0 = vals.minOrNull() ?: 0.0
+    // fromZero が false なら、値の幅に合わせて上下に少し余白をとる（小さな値動きも見えるように）
+    val pad = if (fromZero) 0.0 else ((hi0 - lo0).takeIf { it > 0 } ?: kotlin.math.abs(hi0).coerceAtLeast(1.0)) * 0.15
+    val hi = hi0 + pad
+    val lo = if (fromZero) lo0.coerceAtMost(0.0) else lo0 - pad
     val span = (hi - lo).takeIf { it > 0 } ?: 1.0
     val grid = MaterialTheme.colorScheme.outlineVariant
     val guide = MaterialTheme.colorScheme.onSurface
@@ -301,7 +359,7 @@ fun Lines(
                 grid(grid)
                 val x = { i: Int -> w * i / (n - 1f) }
                 val y = { v: Double -> (h - h * ((v - lo) / (span * 1.05))).toFloat() }
-                if (lo < 0) drawLine(zeroC, Offset(0f, y(0.0)), Offset(w, y(0.0)), 1.5f)
+                if (lo < 0 && hi > 0) drawLine(zeroC, Offset(0f, y(0.0)), Offset(w, y(0.0)), 1.5f)
                 base?.let { drawLine(zeroC, Offset(0f, y(it)), Offset(w, y(it)), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
                 series.forEachIndexed { k, s ->
                     val pts = s.indices.map { Offset(x(it), y(s[it])) }

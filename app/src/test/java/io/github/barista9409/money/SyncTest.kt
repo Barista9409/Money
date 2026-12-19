@@ -38,6 +38,8 @@ class SyncTest {
         assertEquals(0L, days.last().parts["暗号資産"])
         val h = MfParse.portfolio(Jsoup.parse(portfolioHtml))
         assertEquals(listOf("預金・現金", "投資信託"), h.map { it.kind })
+        assertEquals(1L, h[1].dayChange)
+        assertNull(h[0].dayChange)
         assertEquals(200L, h[1].value); assertEquals(-20L, h[1].profit); assertEquals("見本証券", h[1].institution)
     }
 

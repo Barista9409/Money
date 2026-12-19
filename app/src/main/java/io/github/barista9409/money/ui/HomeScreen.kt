@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +49,7 @@ data class SyncStatus(val lastMfSync: Long, val lastMfResult: String, val lastDa
 /**
  * ホーム：今月あと使える額 → 同期の状態 → ひとことの変化 → 資産総額 → 家計の健康 → 今月の収支 → 支出の多い項目 → 最近の入出金 → 資産の内訳 → 口座。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     d: MoneyData,
@@ -98,7 +101,7 @@ fun HomeScreen(
         HeroCard("資産総額", last?.let { Yen.yen(it.total) } ?: "—", brush = money.heroSoft) {
             Spacer(Modifier.height(8.dp))
             val day = d.previousDay(); val mon = d.previousMonthEnd()
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (last != null && day != null) (last.total - day.total).let { HeroChip("前日比", Yen.signed(it), it >= 0) }
                 if (last != null && mon != null) (last.total - mon.total).let { HeroChip("前月末比", Yen.signed(it), it >= 0) }
             }

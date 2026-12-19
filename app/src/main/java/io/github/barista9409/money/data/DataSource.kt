@@ -50,6 +50,8 @@ class DataSource(private val context: Context) {
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
         for (p in listOf(CORRECTIONS, FAMILY, MANUAL)) all[p]?.let { files[p] = it }
+        // 取得日ごとの保有資産（値動きを見るため。小さいので全部受け取る）
+        files.putAll(holdingSnapshots(all))
         var fetched = 0
         for ((_, sha) in files) {
             val f = File(blobs, sha)
@@ -102,6 +104,9 @@ class DataSource(private val context: Context) {
             accounts = text("accounts.csv")?.let(MoneyData::parseAccounts).orEmpty(),
             liabilities = text("liabilities.csv")?.let(MoneyData::parseLiabilities).orEmpty(),
             budgets = text("budgets.csv")?.let(MoneyData::parseBudgets).orEmpty(),
+            holdingHistory = files.keys.filter { it.startsWith(HOLDINGS_HISTORY) }.sorted().map { p ->
+                p.removePrefix(HOLDINGS_HISTORY).removeSuffix(".csv") to MoneyData.parseHoldings(read(files.getValue(p)))
+            },
         )
     }
 
@@ -176,6 +181,12 @@ class DataSource(private val context: Context) {
             }
             return best.mapValues { it.value.second }
         }
+
+        /** 取得日ごとの holdings.csv を「history/holdings/<取得日>.csv」として並べる（控えの中だけの名前） */
+        const val HOLDINGS_HISTORY = "history/holdings/"
+        private val HOLDINGS = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/holdings\\.csv$")
+        fun holdingSnapshots(all: Map<String, String>): Map<String, String> =
+            all.mapNotNull { (p, sha) -> HOLDINGS.find(p)?.let { "$HOLDINGS_HISTORY${it.groupValues[1]}.csv" to sha } }.toMap()
 
         /** いちばん新しい取得日のフォルダ名 */
         fun latestSnapshot(paths: Collection<String>): String? =

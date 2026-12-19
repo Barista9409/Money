@@ -179,4 +179,49 @@ class InsightsTest {
         assertFalse(fixed.getValue(b.id).transfer)
         assertNotNull(fixed.getValue(b.id).note)
     }
+
+    @Test fun expenseMixByBudgetKind() {
+        val t = year() + tx("2026/11/20", "見本ATM", -30_000, "現金・カード", "ATM引き出し")
+        val d = data(t, budgets = listOf(Budget("食費", "変動費", 100_000), Budget("通信費", "固定費", 2_000)))
+        val m = Insights.expenseMix(d, today).associateBy { it.month }
+        val nov = m.getValue("2026-11")
+        assertEquals(1_000L, nov.fixed)
+        assertEquals(100_000L, nov.variable)
+        assertEquals(30_000L, nov.other)
+        assertEquals((300_000 - 131_000) / 300_000.0, nov.savingsRate!!, 1e-9)
+        assertEquals(12, m.size)
+    }
+
+    @Test fun securitiesAndMoves() {
+        val history = listOf(
+            hp("2026-10", 1_950, 1_000, fund = 950),
+            hp("2026-11", 2_000, 1_000, fund = 1_000),
+            hp("2026-12-01", 2_050, 1_000, fund = 1_050),
+            hp("2026-12-08", 2_080, 1_000, fund = 1_080),
+            hp("2026-12-09", 2_100, 1_000, fund = 1_100),
+        )
+        val now = listOf(Holding("1", "投資信託", "見本ファンド", 1_100, 100, "見本証券 太郎", 10))
+        val snaps = listOf(
+            "2026-11-01" to listOf(Holding("1", "投資信託", "見本ファンド", 600, 40, "見本証券 太郎")),
+            "2026-12-08" to listOf(Holding("1", "投資信託", "見本ファンド", 1_080, 90, "見本証券 太郎")),
+            "2026-12-09" to now,
+        )
+        val d = data(emptyList(), history = history, holdings = now).copy(holdingHistory = snaps)
+        val s = Insights.securities(d)!!
+        assertEquals(1_100L, s.value); assertEquals(1_000L, s.cost); assertEquals(0.1, s.rate!!, 1e-9); assertEquals(10L, s.dayChange)
+        val c = s.changes.toMap()
+        assertEquals(20L, c["前日"]); assertEquals(50L, c["1週間"]); assertEquals(150L, c["1か月"])  // 1か月前（11/9）以前でいちばん近いのは10月末
+        val m = Insights.holdingMoves(d).single()
+        assertEquals("2026-12-08", m.prevDate); assertEquals(10L, m.prevMove)
+        assertEquals("2026-11-01", m.monthDate); assertEquals(60L, m.monthMove)  // 買い増しの分（評価額 +500）は入らない
+        assertEquals(5, Insights.securitiesTrend(d, 90).size)  // 日次が少ないので月末の点も使う
+    }
+
+    @Test fun holdingSnapshotsAndDayChange() {
+        val all = mapOf("moneyforward/2026-12-14/holdings.csv" to "a", "moneyforward/2026-12-15/holdings.csv" to "b", "moneyforward/2026-12-15/accounts.csv" to "c")
+        assertEquals(mapOf("history/holdings/2026-12-14.csv" to "a", "history/holdings/2026-12-15.csv" to "b"),
+            io.github.barista9409.money.data.DataSource.holdingSnapshots(all))
+        val h = MoneyData.parseHoldings("ID,種類,名称,評価額,評価損益,保有金融機関,前日比\n1,投資信託,見本,100,10,見本証券,-3\n2,投資信託,見本2,50,,見本証券,\n")
+        assertEquals(-3L, h[0].dayChange); assertNull(h[1].dayChange)
+    }
 }

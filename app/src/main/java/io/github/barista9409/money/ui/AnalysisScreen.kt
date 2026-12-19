@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import io.github.barista9409.money.data.Insights
 import io.github.barista9409.money.data.MoneyData
+import io.github.barista9409.money.data.MonthFlow
 import java.time.LocalDate
 import io.github.barista9409.money.data.Yen
 
@@ -106,6 +107,7 @@ private fun Trend(d: MoneyData) {
                 }
             }
         }
+        ExpenseMixSection(d, span)
         SavingsRate(d, span)
         Section("年別の収支") {
             Column {
@@ -144,6 +146,54 @@ private fun Trend(d: MoneyData) {
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** 固定費・変動費・その他の支出の推移（予算の区分で分ける）と、収入に対する割合 */
+@Composable
+private fun ExpenseMixSection(d: MoneyData, span: Int) {
+    val today = remember { LocalDate.now() }
+    val mix = remember(d, span) { Insights.expenseMix(d, today, span) }
+    if (mix.isEmpty() || d.budgets.isEmpty()) return
+    val fixedC = MaterialTheme.colorScheme.secondary
+    val varC = money.expense
+    val otherC = MaterialTheme.colorScheme.outline
+    Section("固定費と変動費の推移", subtitle = "予算の区分（固定費・変動費）で分けた支出。その他は現金・カード、特別な支出など") {
+        Column {
+            StackedBars(mix.map { it.month }, listOf(mix.map { it.fixed }, mix.map { it.variable }, mix.map { it.other }),
+                listOf("固定費", "変動費", "その他"), listOf(fixedC, varC, otherC),
+                extra = { i -> mix[i].savingsRate?.let { "貯蓄率 ${Insights.pct(it)}" } })
+            val inc = mix.sumOf { it.income }.coerceAtLeast(1)
+            val n = mix.size
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Triple("固定費", mix.sumOf { it.fixed }, fixedC), Triple("変動費", mix.sumOf { it.variable }, varC), Triple("その他", mix.sumOf { it.other }, otherC))
+                    .forEach { (k, v, c) ->
+                        Kpi(k, Yen.short(v / n), sub = "月平均・収入の${Insights.pct(v.toDouble() / inc)}", modifier = Modifier.weight(1f), accent = c)
+                    }
+            }
+            Note("固定費は収入の3割以内、固定費＋変動費は7〜8割以内がひとつの目安です", Modifier.padding(top = 8.dp))
+            // 年ごとの表
+            val years = mix.groupBy { it.month.take(4) }.toSortedMap().entries.reversed()
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                listOf("年" to 0.7f, "固定費" to 1f, "変動費" to 1f, "その他" to 1f, "貯蓄率" to 0.8f).forEach { (t, w) ->
+                    Text(t, Modifier.weight(w), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            years.forEach { (y, v) ->
+                HorizontalDivider()
+                val m = v.size
+                val r = Insights.savingsRate(v.map { MonthFlow(it.month, it.income, it.expense) })
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(y, Modifier.weight(0.7f), style = MaterialTheme.typography.bodySmall)
+                    Text(Yen.short(v.sumOf { it.fixed } / m), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(Yen.short(v.sumOf { it.variable } / m), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(Yen.short(v.sumOf { it.other } / m), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(r?.let { Insights.pct(it) } ?: "—", Modifier.weight(0.8f), style = MaterialTheme.typography.bodySmall,
+                        color = if ((r ?: 0.0) >= 0.2) Good else if ((r ?: 0.0) < 0) Bad else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            Note("年ごとの固定費・変動費・その他は月平均", Modifier.padding(top = 4.dp))
+        }
     }
 }
 
