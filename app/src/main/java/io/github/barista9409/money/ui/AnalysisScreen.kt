@@ -234,9 +234,9 @@ private fun FixedCosts(d: MoneyData) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         if (list.isEmpty()) { Note("毎月の支払いは見つかりませんでした（1年分の明細が必要です）", Modifier.padding(20.dp)); return@Column }
         val year = list.sumOf { it.yearly }
-        HeroCard("毎月の支払い（年額）", Yen.yen(year)) {
-            HeroNote("月あたり ${Yen.yen(year / 12)}・${list.size}件")
-            HeroNote("年額の大きいものから見直すと効果が大きくなります")
+        HeroCard("毎月の支払い（月あたり）", Yen.yen(year / 12)) {
+            HeroNote("${list.size}件・1年で ${Yen.yen(year)}")
+            HeroNote("1年の額が大きいものから見直すと効果が大きくなります")
         }
         Section("見直しの候補", subtitle = "直近1年で6割以上の月に、同じくらいの額を払っているもの") {
             Column {
@@ -246,11 +246,11 @@ private fun FixedCosts(d: MoneyData) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(r.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                            Note("${r.big}・${r.mid}　月 ${Yen.yen(r.monthly)}・${r.months}か月")
+                            Note("${r.big}・${r.mid}・直近1年で${r.months}か月")
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(Yen.yen(r.yearly), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Note("年")
+                            Text("月 " + Yen.yen(r.monthly), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Note("1年で ${Yen.yen(r.yearly)}")
                         }
                     }
                     Meter(r.yearly.toFloat() / list.first().yearly, catStyle(r.big).color, height = 4)

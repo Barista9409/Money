@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -229,6 +230,7 @@ private fun HoldingMovesSection(d: MoneyData) {
     val monthDate = groups.flatMap { it.items }.firstNotNullOfOrNull { it.monthDate }
     var sort by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<String?>(null) }
+    var only by remember { mutableStateOf<Int?>(null) }  // 目安で絞る（null なら全部）
     Section("銘柄ごとの評価", subtitle = "同じ銘柄は口座をまたいでまとめます（年金の商品も含む）。押すと口座ごとの内訳と、持ち続けるかの目安",
         action = { Chips(sort, listOf(0 to "評価額", 1 to "損益率", 2 to "目安")) { sort = it } }) {
         Column {
@@ -236,13 +238,20 @@ private fun HoldingMovesSection(d: MoneyData) {
                 1 -> groups.sortedByDescending { it.rate ?: Double.NEGATIVE_INFINITY }
                 2 -> groups.sortedWith(compareByDescending<Insights.SecurityGroup> { it.risk.level }.thenByDescending { it.value })
                 else -> groups
-            }
+            }.filter { only == null || it.risk.level == only }
             val counts = groups.groupingBy { it.risk.level }.eachCount()
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0, 1, 2).forEach { l ->
-                    Kpi(listOf("続けやすい", "確かめたい", "見直し候補")[l], "${counts[l] ?: 0}銘柄", modifier = Modifier.weight(1f), accent = riskColor(l))
+                    val on = only == l
+                    Kpi(listOf("続けやすい", "確かめたい", "見直し候補")[l], "${counts[l] ?: 0}銘柄",
+                        sub = if (on) "絞り込み中" else "押すと絞る", subColor = if (on) riskColor(l) else null,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                            .then(if (on) Modifier.border(2.dp, riskColor(l), RoundedCornerShape(20.dp)) else Modifier)
+                            .clickable { only = if (on) null else l },
+                        accent = riskColor(l))
                 }
             }
+            if (only != null && list.isEmpty()) Note("この目安の銘柄はありません", Modifier.padding(vertical = 8.dp))
             val maxV = groups.maxOf { it.value }.coerceAtLeast(1)
             list.forEach { g ->
                 val id = g.kind + "|" + g.name
