@@ -50,7 +50,7 @@ class DataSource(private val context: Context) {
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
-        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, Groups.FILE)) all[p]?.let { files[p] = it }
+        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, Groups.FILE, MoneyData.MANUAL_LIABILITIES)) all[p]?.let { files[p] = it }
         // 取得日ごとの保有資産（値動きを見るため。小さいので全部受け取る）
         files.putAll(holdingSnapshots(all))
         var fetched = 0
@@ -103,7 +103,9 @@ class DataSource(private val context: Context) {
             transactions = tx,
             holdings = text("holdings.csv")?.let(MoneyData::parseHoldings).orEmpty(),
             accounts = text("accounts.csv")?.let(MoneyData::parseAccounts).orEmpty(),
-            liabilities = text("liabilities.csv")?.let(MoneyData::parseLiabilities).orEmpty(),
+            // マネーフォワードにない負債（手で入れたもの）も足す
+            liabilities = text("liabilities.csv")?.let(MoneyData::parseLiabilities).orEmpty() +
+                text(MoneyData.MANUAL_LIABILITIES)?.let(MoneyData::parseManualLiabilities).orEmpty(),
             budgets = text("budgets.csv")?.let(MoneyData::parseBudgets).orEmpty(),
             holdingHistory = files.keys.filter { it.startsWith(HOLDINGS_HISTORY) }.sorted().map { p ->
                 p.removePrefix(HOLDINGS_HISTORY).removeSuffix(".csv") to MoneyData.parseHoldings(read(files.getValue(p)))

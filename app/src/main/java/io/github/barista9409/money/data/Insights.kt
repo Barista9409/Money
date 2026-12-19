@@ -137,21 +137,48 @@ object Insights {
     // ───── ローン ─────
 
     data class Loan(val balance: Long, val monthly: Long, val monthsLeft: Int, val payoff: YearMonth, val paidTotal: Long, val since: String,
-                    val yearly: List<Pair<String, Long>>)
+                    val yearly: List<Pair<String, Long>>, val name: String = "", val asOf: String = "")
 
-    /** 住宅ローンなどの残高と、明細の「ローン返済」から、完済までの目安（利息は考えない） */
-    fun loan(d: MoneyData, today: LocalDate): Loan? {
-        val balance = d.liabilities.filter { it.kind.contains("ローン") }.sumOf { it.balance }
-        if (balance <= 0) return null
-        val pays = d.transactions.filter { it.mid == "ローン返済" && it.amount < 0 }
-        if (pays.isEmpty()) return null
+    /** 手で入れたローンの返済の明細か（内容に返済の明細の文字を含み、口座が同じ） */
+    fun isPayOf(t: Tx, l: Liability): Boolean =
+        l.payee.isNotBlank() && t.amount < 0 && Text.normalize(t.content).contains(Text.normalize(l.payee)) &&
+            (l.institution.isBlank() || t.account == l.institution)
+
+    private fun loanOf(name: String, asOf: String, balance: Long, pays: List<Tx>, today: LocalDate): Loan? {
+        if (balance <= 0 || pays.isEmpty()) return null
         val byMonth = pays.groupBy { it.month }.mapValues { (_, v) -> v.sumOf { -it.amount } }.toSortedMap()
         val monthly = median(byMonth.values.toList().takeLast(6))
         if (monthly <= 0) return null
         val left = ceil(balance.toDouble() / monthly).toInt()
         val yearly = pays.groupBy { it.date.take(4) }.map { (y, v) -> y to v.sumOf { -it.amount } }.sortedBy { it.first }
         return Loan(balance, monthly, left, YearMonth.from(today).plusMonths(left.toLong()), pays.sumOf { -it.amount },
-            byMonth.firstKey(), yearly)
+            byMonth.firstKey(), yearly, name, asOf)
+    }
+
+    /**
+     * ローンごとの完済の目安（残高 ÷ 毎月の返済。利息は考えない）。
+     * マネーフォワードのローンは明細の「ローン返済」、手で入れたローンは返済の明細の内容で返済を見分ける
+     */
+    fun loans(d: MoneyData, today: LocalDate): List<Loan> {
+        val all = d.liabilities.filter { it.kind.contains("ローン") && it.balance > 0 }
+        val manual = all.filter { it.manual }
+        val out = mutableListOf<Loan>()
+        val mf = all.filter { !it.manual }
+        if (mf.isNotEmpty()) {
+            val pays = d.transactions.filter { t -> t.mid == "ローン返済" && t.amount < 0 && manual.none { isPayOf(t, it) } }
+            loanOf(mf.joinToString("・") { it.name }, "", mf.sumOf { it.balance }, pays, today)?.let { out += it }
+        }
+        manual.forEach { l -> loanOf(l.name, l.asOf, l.balance, d.transactions.filter { isPayOf(it, l) }, today)?.let { out += it } }
+        return out
+    }
+
+    /** 全部のローンをまとめた完済の目安（いちばん遅いローンの完済） */
+    fun loan(d: MoneyData, today: LocalDate): Loan? {
+        val l = loans(d, today)
+        if (l.size <= 1) return l.firstOrNull()
+        val last = l.maxBy { it.payoff }
+        return Loan(l.sumOf { it.balance }, l.sumOf { it.monthly }, last.monthsLeft, last.payoff, l.sumOf { it.paidTotal },
+            l.minOf { it.since }, l.flatMap { it.yearly }.groupBy { it.first }.map { (y, v) -> y to v.sumOf { it.second } }.sortedBy { it.first }, "合計")
     }
 
     // ───── 資産配分 ─────

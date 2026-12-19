@@ -39,7 +39,12 @@ data class Holding(val id: String, val kind: String, val name: String, val value
     val key: String get() = "$kind|$name|$institution"
 }
 data class Account(val name: String, val type: String, val balance: Long?, val registered: String)
-data class Liability(val id: String, val kind: String, val name: String, val institution: String, val balance: Long)
+/**
+ * 負債。manual が true のものはマネーフォワードにないので手で入れたもの（Money-data の app/liabilities.csv）。
+ * asOf は残高の基準日、payee は返済の明細の内容（完済の見込みで、どの明細が返済かを見分ける）
+ */
+data class Liability(val id: String, val kind: String, val name: String, val institution: String, val balance: Long,
+                     val manual: Boolean = false, val asOf: String = "", val payee: String = "")
 data class Member(val group: String, val institution: String, val subAccount: String)
 data class Budget(val big: String, val kind: String, val amount: Long)
 
@@ -248,6 +253,19 @@ data class MoneyData(
         fun parseLiabilities(text: String) = Csv.records(text).map {
             Liability(it["ID"].orEmpty(), it["種類"].orEmpty(), it["名称"].orEmpty(), it["金融機関"].orEmpty(), num(it["残高"]) ?: 0)
         }
+
+        const val MANUAL_LIABILITIES = "app/liabilities.csv"
+        const val MANUAL_LIABILITIES_HEADER = "種類,名称,金融機関,残高,基準日,返済の明細"
+
+        fun parseManualLiabilities(text: String) = Csv.records(text).mapIndexedNotNull { i, it ->
+            val name = it["名称"].orEmpty().trim()
+            if (name.isEmpty()) return@mapIndexedNotNull null
+            Liability("m${i + 1}", it["種類"].orEmpty().ifBlank { "ローン" }, name, it["金融機関"].orEmpty().trim(), num(it["残高"]) ?: 0,
+                manual = true, asOf = it["基準日"].orEmpty().trim(), payee = it["返済の明細"].orEmpty().trim())
+        }
+
+        fun writeManualLiabilities(list: List<Liability>): String =
+            MANUAL_LIABILITIES_HEADER + "\n" + Csv.write(list.map { listOf(it.kind, it.name, it.institution, it.balance.toString(), it.asOf, it.payee) })
 
         fun parseMembers(text: String) = Csv.records(text).map {
             Member(it["グループ"].orEmpty(), it["金融機関"].orEmpty(), it["サブ口座"].orEmpty())

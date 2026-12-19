@@ -124,7 +124,10 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
 
         Section("負債 ${Yen.yen(d.totalDebt)}") {
             Column {
-                d.liabilities.filter { it.balance != 0L }.forEach { l -> LineRow(l.name, { Amount(l.balance) }, sub = "${l.kind}・${l.institution}") }
+                d.liabilities.filter { it.balance != 0L }.forEach { l ->
+                    LineRow(l.name, { Amount(l.balance) }, sub = "${l.kind}・${l.institution}" + (if (l.manual) "・手入力（${l.asOf} 時点）" else ""))
+                }
+                if (d.liabilities.any { it.manual }) Note("手入力の残高は、設定の「マネーフォワードにないローン」で直せます")
             }
         }
     }
@@ -409,10 +412,22 @@ private fun TargetMeter(share: Double, target: Double, color: Color) {
 @Composable
 private fun LoanSection(d: MoneyData, today: LocalDate) {
     val loan = remember(d) { Insights.loan(d, today) } ?: return
+    val each = remember(d) { Insights.loans(d, today) }
     Section("ローン完済の見込み", subtitle = "残高 ÷ 毎月の返済額（利息を除いた目安）") {
         Column {
+            if (each.size > 1) {
+                each.forEach { l ->
+                    LineRow(l.name, {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("${l.payoff.year}年${l.payoff.monthValue}月", fontWeight = FontWeight.SemiBold)
+                            Note("月 ${Yen.short(l.monthly)}")
+                        }
+                    }, sub = "残高 ${Yen.short(l.balance)}" + (if (l.asOf.isNotBlank()) "（${l.asOf} 時点・手入力）" else ""))
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Kpi("完済の目安", "${loan.payoff.year}年${loan.payoff.monthValue}月", sub = "あと約${loan.monthsLeft / 12}年${loan.monthsLeft % 12}か月",
+                Kpi(if (each.size > 1) "全部の完済" else "完済の目安", "${loan.payoff.year}年${loan.payoff.monthValue}月", sub = "あと約${loan.monthsLeft / 12}年${loan.monthsLeft % 12}か月",
                     modifier = Modifier.weight(1f), accent = MaterialTheme.colorScheme.secondary)
                 Kpi("毎月の返済", Yen.short(loan.monthly), sub = "残高 ${Yen.short(loan.balance)}", modifier = Modifier.weight(1f))
             }
@@ -421,7 +436,7 @@ private fun LoanSection(d: MoneyData, today: LocalDate) {
             val progress = paid.toFloat() / (paid + loan.balance)
             Row { Text("返した額 ${Yen.short(paid)}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium); Text(Insights.pct(progress.toDouble()), style = MaterialTheme.typography.labelMedium) }
             Meter(progress, MaterialTheme.colorScheme.secondary, Modifier.padding(top = 4.dp), height = 10)
-            Note("返した額は ${loan.since.replace("-", "年")}月からの明細の「ローン返済」の合計（利息を含む）。実際の完済は利息の分だけ目安より少し遅くなります", Modifier.padding(top = 6.dp))
+            Note("返した額は ${loan.since.replace("-", "年")}月からの返済の明細の合計（利息を含む）。実際の完済は利息の分だけ目安より少し遅くなります", Modifier.padding(top = 6.dp))
             if (loan.yearly.size >= 2) {
                 Spacer(Modifier.height(8.dp))
                 Bars(loan.yearly.map { it.first }, loan.yearly.map { it.second }, aName = "返済", aColor = MaterialTheme.colorScheme.secondary, height = 140.dp)

@@ -70,6 +70,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var savingGroups by mutableStateOf(false); private set
 
+    /** マネーフォワードにないローン（手で入れたもの）を保存する（Money-data の app/liabilities.csv） */
+    fun saveManualLiabilities(list: List<io.github.barista9409.money.data.Liability>, what: String) {
+        if (savingGroups) return
+        savingGroups = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    MoneyDataWriter(settings.dataRepo, settings.token)
+                        .commit(mapOf(MoneyData.MANUAL_LIABILITIES to MoneyData.writeManualLiabilities(list)), "ローン：$what（Money アプリ）")
+                }
+                data = source.sync().first
+                message = "保存しました（$what）"
+            } catch (e: Exception) {
+                message = "保存できませんでした：${e.message ?: e.javaClass.simpleName}"
+            } finally { savingGroups = false }
+        }
+    }
+
     /**
      * グループを保存する（Money-data の app/groups.csv。GitHub の鍵に Contents の Read and write が必要）。
      * select を渡すと、保存のあとそのグループを選ぶ（空なら全体）

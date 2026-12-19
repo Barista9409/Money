@@ -5,6 +5,10 @@ import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import io.github.barista9409.money.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.font.FontWeight
+import io.github.barista9409.money.data.Insights
+import io.github.barista9409.money.data.Yen
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -181,6 +185,8 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
 
         AllocationTargets(vm)
 
+        ManualLoans(vm)
+
         Section("プライバシー") {
             ToggleRow("スクリーンショットを禁止する", noShots) { noShots = it; s.blockScreenshots = it; onScreenshotsChanged() }
         }
@@ -242,4 +248,86 @@ private fun AllocationTargets(vm: MainViewModel) {
             saved?.let { Note(it) }
         }
     }
+}
+
+/** マネーフォワードにないローン：名前・金融機関・残高・基準日・返済の明細の内容を手で入れる */
+@Composable
+private fun ManualLoans(vm: MainViewModel) {
+    val d = vm.data ?: return
+    val list = d.liabilities.filter { it.manual }
+    var editing by remember { mutableStateOf<Int?>(null) }  // -1 なら新しく足す
+    Section("マネーフォワードにないローン", subtitle = "残高は純資産に、返済は完済の見込みに入ります。保存先は Money-data の app/liabilities.csv") {
+        Column {
+            list.forEachIndexed { i, l ->
+                Row(Modifier.fillMaxWidth().clickable { editing = i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(l.name)
+                        Note("${l.institution}・${l.asOf} 時点・返済「${l.payee}」")
+                    }
+                    Text(Yen.yen(l.balance), fontWeight = FontWeight.SemiBold)
+                }
+            }
+            if (list.isEmpty()) Note("まだありません")
+            TextButton(onClick = { editing = -1 }, enabled = !vm.savingGroups) { Text("ローンを足す") }
+            Note("残高は年に1回ほど（残高証明書が届いたときなど）直してください。返済が進んでも自動では減りません")
+        }
+    }
+    editing?.let { idx ->
+        val cur = list.getOrNull(idx)
+        LoanDialog(d, cur, onDismiss = { editing = null },
+            onSave = { l ->
+                val next = if (cur == null) list + l else list.map { if (it === cur) l else it }
+                vm.saveManualLiabilities(next, if (cur == null) "「${l.name}」を足す" else "「${l.name}」を直す"); editing = null
+            },
+            onDelete = { vm.saveManualLiabilities(list.filter { it !== cur }, "「${cur?.name}」を消す"); editing = null })
+    }
+}
+
+@Composable
+private fun LoanDialog(d: io.github.barista9409.money.data.MoneyData, cur: io.github.barista9409.money.data.Liability?,
+                       onDismiss: () -> Unit, onSave: (io.github.barista9409.money.data.Liability) -> Unit, onDelete: () -> Unit) {
+    var name by remember { mutableStateOf(cur?.name ?: "住宅ローン") }
+    var inst by remember { mutableStateOf(cur?.institution ?: "") }
+    var balance by remember { mutableStateOf(cur?.balance?.toString() ?: "") }
+    var asOf by remember { mutableStateOf(cur?.asOf ?: java.time.LocalDate.now().toString()) }
+    var payee by remember { mutableStateOf(cur?.payee ?: "") }
+    // 返済の候補：毎月同じくらいの額を払っている明細（内容と口座）
+    val candidates = remember(d) {
+        Insights.recurring(d, java.time.LocalDate.now()).take(8).mapNotNull { r ->
+            d.transactions.firstOrNull { Insights.payKey(it.content) == Insights.payKey(r.name) }?.let { it.content to it.account }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (cur == null) "ローンを足す" else "ローンを直す") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it.replace(",", "") }, label = { Text("名前") }, singleLine = true)
+                OutlinedTextField(balance, { v -> balance = v.filter { it.isDigit() }.take(12) }, label = { Text("残高（円）") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(asOf, { asOf = it.take(10) }, label = { Text("残高の基準日（YYYY-MM-DD）") }, singleLine = true)
+                OutlinedTextField(payee, { payee = it.replace(",", "") }, label = { Text("返済の明細の内容") }, singleLine = true)
+                OutlinedTextField(inst, { inst = it.replace(",", "") }, label = { Text("返済する口座") }, singleLine = true)
+                if (candidates.isNotEmpty()) {
+                    Note("毎月の支払いから選ぶ（押すと内容と口座が入ります）")
+                    candidates.forEach { (c, a) ->
+                        Text("$c（$a）", Modifier.fillMaxWidth().clickable { payee = c; inst = a }.padding(vertical = 4.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && balance.isNotBlank(), onClick = {
+                onSave(io.github.barista9409.money.data.Liability(cur?.id ?: "m", "ローン", name.trim(), inst.trim(), balance.toLongOrNull() ?: 0,
+                    manual = true, asOf = asOf.trim(), payee = payee.trim()))
+            }) { Text("保存") }
+        },
+        dismissButton = {
+            Row {
+                if (cur != null) TextButton(onClick = onDelete) { Text("消す", color = Bad) }
+                TextButton(onClick = onDismiss) { Text("やめる") }
+            }
+        },
+    )
 }

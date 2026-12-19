@@ -300,4 +300,22 @@ class InsightsTest {
         assertEquals(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")), G.parse(text))
         assertNull(Insights.allowance(v, today))
     }
+
+    @Test fun manualLoans() {
+        val text = MoneyData.writeManualLiabilities(listOf(Liability("m", "ローン", "見本ローン", "見本銀行 太郎", 1_200_000, manual = true, asOf = "2026-12-01", payee = "ミホンヘンサイ")))
+        val manual = MoneyData.parseManualLiabilities(text)
+        assertEquals(1_200_000L, manual.single().balance); assertTrue(manual.single().manual); assertEquals("ミホンヘンサイ", manual.single().payee)
+        val pays = (1..11).flatMap { m ->
+            val mm = "%02d".format(m)
+            listOf(tx("2026/$mm/10", "ミホンヘンサイ", -100_000, "住宅", "住宅", account = "見本銀行 太郎"),
+                tx("2026/$mm/27", "ご返済 見本", -50_000, "住宅", "ローン返済"))
+        }
+        val d = data(pays, liabilities = listOf(Liability("1", "住宅ローン", "見本住宅ローン", "見本銀行", 600_000)) + manual)
+        val each = Insights.loans(d, today)
+        assertEquals(listOf(50_000L, 100_000L), each.map { it.monthly })
+        assertEquals(listOf(12, 12), each.map { it.monthsLeft })
+        val all = Insights.loan(d, today)!!
+        assertEquals(1_800_000L, all.balance); assertEquals(150_000L, all.monthly)
+        assertEquals(1_800_000L, d.totalDebt)
+    }
 }
