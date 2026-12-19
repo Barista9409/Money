@@ -67,6 +67,8 @@ object Transfers {
                 SMBC_CARD.containsMatchIn(c) -> { n -> n.contains("三井住友カード") || n.contains("アルビス") }
                 c.contains("ニコス") || c.uppercase().contains("MUFG") -> { n -> n.contains("MUFG") }
                 c.contains("フアミマ") || c.contains("ポケツトカ-ド") -> { n -> n.contains("ファミマ") }
+                // PayPayカードは自動でつながらないので、マネーフォワードの「未対応のカード」に PayPay の CSV を読み込んで使う
+                c.uppercase().contains("PAYPAYカ-ド") || c.uppercase().contains("PAYPAYカード") -> { n -> n.uppercase().contains("PAYPAYカード") }
                 else -> return null
             }
             val all = cards.filter(brand)

@@ -113,6 +113,9 @@ class SyncTest {
             "1,2026/11/10,振込 タニン ハナコ,-30000,見本銀行A 太郎,未分類,未分類,,0,o1",
             "1,2026/11/12,振込 タニン ハナコ,30000,見本銀行B 太郎,未分類,未分類,,0,o2",
             "1,2026/11/15,楽天証券 入金,-50000,見本銀行A 太郎,未分類,未分類,,0,s1",
+            "1,2026/11/20,見本ストア,-3000,PayPayカード,食費,食料品,,0,y1",
+            "1,2026/11/27,PAYPAYカ-ド,-3000,見本銀行A 太郎,現金・カード,カード引き落とし,,0,y2",
+            "1,2026/08/27,PAYPAYカ-ド,-4000,見本銀行A 太郎,現金・カード,カード引き落とし,,0,y3",
         ).joinToString("\n")
         val tx = MoneyData.parseTransactions(text).map { if (it.id == "c1") it.copy(account = "楽天カード 太郎") else it }
         val out = Transfers.classify(tx, Transfers.familyPattern("# 家族\nミホン タロウ")).associateBy { it.id }
@@ -121,6 +124,8 @@ class SyncTest {
         assertFalse(out.getValue("c1").transfer)         // カードでの買い物は支出のまま
         assertFalse(out.getValue("o1").transfer)         // 他人への振込は支出のまま
         assertTrue(out.getValue("s1").transfer)          // 証券口座へ
+        assertTrue(out.getValue("y2").transfer)          // CSV を読み込んだ PayPayカードの引き落とし
+        assertFalse(out.getValue("y3").transfer)         // カード側の明細がない月は、引き落としを支出として数える
         assertTrue(Transfers.familyPattern("ミホン タロウ")!!.containsMatchIn("振込 ミホンタロウ"))
     }
 }
