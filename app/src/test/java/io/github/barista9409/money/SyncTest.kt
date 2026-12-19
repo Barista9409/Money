@@ -92,6 +92,14 @@ class SyncTest {
         assertTrue(hist.any { it.monthEnd && it.date == "2026-11" && it.total == 950L })
         assertEquals("2026-12-15", hist.last().date)
         assertEquals("500", Csv.records(out.getValue("accounts.csv")).single()["残高"])
+        // マネーフォワードで新しく登録した口座は足す
+        val out2 = MfSync.merge({ current[it] }, f.copy(balances = mapOf("見本銀行" to 500L, "見本証券 太郎" to 9L)), java.time.LocalDate.of(2026, 12, 20))
+        val rows = Csv.records(out2.getValue("accounts.csv"))
+        assertEquals(listOf("見本銀行", "見本証券 太郎"), rows.map { it["金融機関"] })
+        assertEquals(listOf("証券", "9", "2026/12/20"), listOf(rows[1]["種別"], rows[1]["残高"], rows[1]["登録日"]))
+        // 今の口座がほとんど見つからないときは、読み違いとみなして足さない
+        val out3 = MfSync.merge({ current[it] }, f.copy(balances = mapOf("合計らしき行" to 1L)))
+        assertFalse(out3.containsKey("accounts.csv"))  // 変わらないので書かない
         assertFalse(out.containsKey("holdings.csv"))
         assertEquals(listOf(YearMonth.of(2026, 11), YearMonth.of(2026, 12)), MfSync.monthsToFetch(YearMonth.of(2026, 12), YearMonth.of(2026, 12)))
     }

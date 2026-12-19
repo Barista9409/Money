@@ -92,6 +92,18 @@ object MfSync {
 
     private fun norm(s: String) = io.github.barista9409.money.data.Text.normalize(s).replace(" ", "")
 
+    /** 新しく見つかった口座の種別を名前から決める（口座タブの並びに使う） */
+    fun typeOf(name: String): String = when {
+        name.contains("カード") -> "カード"
+        name.contains("証券") || name.contains("持株") -> "証券"
+        name.contains("年金") -> "年金"
+        name.contains("銀行") || name.contains("信金") || name.contains("信用金庫") || name.contains("金庫") -> "銀行"
+        name.contains("ビットコイン") || name.contains("bitFlyer", true) || name.contains("コイン") -> "暗号資産"
+        name.contains("ポイント") || name.contains("マイル") -> "ポイント"
+        name.contains("Pay", true) || name.contains("Suica") || name.contains("Kyash", true) || name.contains("WAON") || name.contains("nanaco") -> "電子マネー"
+        else -> "その他"
+    }
+
     /** 口座の名前で残高を探す（全角・半角や空白の違い、後ろに付いた説明は気にしない） */
     fun balanceOf(balances: Map<String, Long>, name: String): Long? {
         balances[name]?.let { return it }
@@ -119,7 +131,7 @@ object MfSync {
      * 読んだものを今のファイルに書き足し、変わったファイル（取得日フォルダからの相対パス → 中身）を返す。
      * current は今のファイルの中身（なければ null）
      */
-    fun merge(current: (String) -> String?, f: Fetched): Map<String, String> {
+    fun merge(current: (String) -> String?, f: Fetched, today: LocalDate = LocalDate.now()): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         fun put(path: String, text: String) { if (current(path) != text) out[path] = text }
 
@@ -162,11 +174,16 @@ object MfSync {
             put("liabilities.csv", Csv.write(l))
         }
 
-        // 口座：残高だけを新しくする（名前が一致する口座だけ。口座の追加・削除は今のファイルのまま）
-        val acc = current("accounts.csv")?.let { Csv.parse(it) }.orEmpty()
+        // 口座：残高を新しくし、マネーフォワードで新しく登録した口座を足す（消した口座は残す。過去の明細があるため）
+        val acc = current("accounts.csv")?.let { Csv.parse(it) }.orEmpty().filter { r -> r.any { it.isNotBlank() } }
         if (f.balances.isNotEmpty() && acc.isNotEmpty()) {
-            val body = acc.drop(1).map { r -> balanceOf(f.balances, r[0])?.let { b -> r.toMutableList().also { it[2] = b.toString() } } ?: r }
-            put("accounts.csv", Csv.write(listOf(acc[0]) + body))
+            val old = acc.drop(1)
+            val body = old.map { r -> balanceOf(f.balances, r[0])?.let { b -> r.toMutableList().also { it[2] = b.toString() } } ?: r }
+            // 読み取りが正しいと分かるとき（今の口座の半分以上が見つかったとき）だけ足す。読み違いで変な口座が増えないように
+            val found = old.count { balanceOf(f.balances, it[0]) != null }
+            val added = if (found * 2 < old.size) emptyList() else f.balances.filterKeys { k -> old.none { balanceOf(mapOf(k to 0L), it[0]) != null } }
+                .map { (k, b) -> listOf(k, typeOf(k), b.toString(), today.toString().replace('-', '/')) }
+            put("accounts.csv", Csv.write(listOf(acc[0]) + body + added))
         }
         return out
     }
