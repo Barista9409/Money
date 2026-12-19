@@ -64,14 +64,15 @@ fun HomeScreen(
         val allow = remember(d) { Insights.allowance(d, today) }
         val last = d.latest
         if (allow != null) {
-            HeroCard("今日から使える額（1日あたり）", Yen.yen(allow.perDay)) {
+            HeroCard("今日から使える額（1日あたり・変動費）", Yen.yen(allow.perDay)) {
                 Spacer(Modifier.height(8.dp))
-                HeroNote(if (allow.left >= 0) "今月の予算の残り ${Yen.yen(allow.left)}・あと${allow.daysLeft}日" else "今月の予算を ${Yen.yen(-allow.left)} 超えています")
+                HeroNote(if (allow.left >= 0) "変動費の予算の残り ${Yen.yen(allow.left)}・あと${allow.daysLeft}日" else "変動費の予算を ${Yen.yen(-allow.left)} 超えています")
                 Spacer(Modifier.height(10.dp))
                 Meter(allow.used.toFloat() / allow.budget, if (allow.left >= 0) Color.White else Color(0xFFFFB4B4),
                     track = Color.White.copy(alpha = 0.18f))
                 Spacer(Modifier.height(4.dp))
-                HeroNote("使った額 ${Yen.yen(allow.used)} ／ 予算 ${Yen.yen(allow.budget)}")
+                HeroNote("食費・日用品などに使った額 ${Yen.yen(allow.used)} ／ 予算 ${Yen.yen(allow.budget)}")
+                if (allow.fixedBudget > 0) HeroNote("固定費（住宅・保険など）は別：予算 ${Yen.yen(allow.fixedBudget)}・今月の支払い ${Yen.yen(allow.fixedUsed)}")
             }
         }
 

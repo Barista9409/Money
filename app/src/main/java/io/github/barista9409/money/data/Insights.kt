@@ -284,17 +284,24 @@ object Insights {
 
     // ───── 今月あと使える額 ─────
 
-    data class Allowance(val budget: Long, val used: Long, val daysLeft: Int) {
+    /**
+     * 今月の変動費（食費・日用品など、日々の使い方で変わる支出）の予算の残りと、今日を含めた残りの日数。
+     * 固定費（住宅・保険・通信費など）は引き落とし日が決まっていて日々の使い方では変わらないので、1日あたりの額には入れず別に持つ
+     */
+    data class Allowance(val budget: Long, val used: Long, val daysLeft: Int, val fixedBudget: Long, val fixedUsed: Long) {
         val left: Long get() = budget - used
         val perDay: Long get() = if (daysLeft > 0) left.coerceAtLeast(0) / daysLeft else 0
     }
 
-    /** 今月の予算の残りと、今日を含めた残りの日数 */
     fun allowance(d: MoneyData, today: LocalDate): Allowance? {
-        if (d.budgets.isEmpty()) return null
-        val (budget, used) = d.budgetTotal(ym(today))
+        val rows = d.budgetRows(ym(today))
+        // 区分が「変動費」の予算だけを使う（区分が書かれていなければ全部を変動費とみなす）
+        val variable = rows.filter { it.kind == "変動費" }.ifEmpty { rows.filter { it.kind != "固定費" } }
+        val fixed = rows.filter { it.kind == "固定費" }
+        val budget = variable.sumOf { it.budget }
         if (budget <= 0) return null
-        return Allowance(budget, used, today.lengthOfMonth() - today.dayOfMonth + 1)
+        return Allowance(budget, variable.sumOf { it.actual }, today.lengthOfMonth() - today.dayOfMonth + 1,
+            fixed.sumOf { it.budget }, fixed.sumOf { it.actual })
     }
 
     // ───── ひとことの変化 ─────
