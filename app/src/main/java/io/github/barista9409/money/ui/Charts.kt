@@ -1,10 +1,12 @@
 package io.github.barista9409.money.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,27 +28,119 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
+import io.github.barista9409.money.data.KINDS
 import io.github.barista9409.money.data.Yen
 
-/** 系列の色（種類・大項目の順に使う） */
+/**
+ * 系列の色。暗い背景でも明るい背景でも見分けやすい、彩度をそろえた12色
+ * （ミント・インディゴ・バイオレット・アンバー・スカイ・ピンク・コーラル・ライム…）
+ */
 val SeriesColors = listOf(
-    Color(0xFF2E7D6B), Color(0xFF3B6FB6), Color(0xFFE0A030), Color(0xFF8E5BB5),
-    Color(0xFFD0605E), Color(0xFF5AA9C9), Color(0xFF8A9A3B), Color(0xFFB07AA1),
-    Color(0xFF6D7F8F), Color(0xFFCC8B5C), Color(0xFF4E9A5F), Color(0xFF9C6B4E),
+    Color(0xFF2FC79A), Color(0xFF6C7BFF), Color(0xFFA66BFF), Color(0xFFFFB547),
+    Color(0xFF3FB8E8), Color(0xFFFF7EB6), Color(0xFFFF7A6B), Color(0xFF9BD65D),
+    Color(0xFFFFD25E), Color(0xFF5EC8C0), Color(0xFFC48BFF), Color(0xFF8FA3BF),
 )
 fun seriesColor(i: Int): Color = SeriesColors[((i % SeriesColors.size) + SeriesColors.size) % SeriesColors.size]
 
+/** 資産の種類の色（預金＝ミント、株式＝インディゴ、投資信託＝バイオレット、暗号資産＝アンバー、年金＝スカイ、ポイント＝ピンク） */
+fun kindColor(kind: String): Color = when (val i = KINDS.indexOf(kind)) {
+    -1 -> if (kind == "債券") seriesColor(9) else seriesColor(11)
+    else -> seriesColor(i)
+}
+
+/** 指で選んだ位置の上に出す吹き出し。x は 0〜1 の位置 */
+@Composable
+private fun Tooltip(x: Float, lines: List<Pair<String, Color?>>) {
+    val bg = MaterialTheme.colorScheme.inverseSurface
+    val fg = MaterialTheme.colorScheme.inverseOnSurface
+    Column(
+        Modifier
+            .layout { m, c ->
+                val p = m.measure(c.copy(minWidth = 0))
+                layout(c.maxWidth, p.height) {
+                    val px = (x * c.maxWidth - p.width / 2f).toInt().coerceIn(0, (c.maxWidth - p.width).coerceAtLeast(0))
+                    p.place(px, 0)
+                }
+            }
+            .shadow(6.dp, RoundedCornerShape(12.dp))
+            .background(bg, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        lines.forEachIndexed { i, (s, c) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (c != null) { Box(Modifier.size(8.dp).clip(CircleShape).background(c)); Spacer(Modifier.width(6.dp)) }
+                Text(s, style = if (i == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall,
+                    color = if (i == 0) fg else fg.copy(alpha = 0.85f), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 指で触れた・なぞった位置（0〜n-1）を返すタッチ操作 */
+private fun Modifier.scrub(n: Int, slots: Boolean, onSel: (Int?) -> Unit): Modifier = this
+    .pointerInput(n) {
+        detectTapGestures { o ->
+            onSel(if (slots) ((o.x / size.width) * n).toInt().coerceIn(0, n - 1) else ((o.x / size.width) * (n - 1) + 0.5f).toInt().coerceIn(0, n - 1))
+        }
+    }
+    .pointerInput(n) {
+        detectDragGestures(onDragEnd = { onSel(null) }, onDragCancel = { onSel(null) }) { change, _ ->
+            val x = change.position.x
+            onSel(if (slots) ((x / size.width) * n).toInt().coerceIn(0, n - 1) else ((x / size.width) * (n - 1) + 0.5f).toInt().coerceIn(0, n - 1))
+        }
+    }
+
+private fun DrawScope.grid(color: Color, lines: Int = 4) {
+    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 8f))
+    for (g in 1..lines) {
+        val y = size.height - size.height * g / lines
+        drawLine(color, Offset(0f, y), Offset(size.width, y), 1.5f, pathEffect = dash)
+    }
+}
+
+/** 点を滑らかに結ぶ（単調な3次曲線に近い、なだらかな線） */
+private fun smoothPath(pts: List<Offset>, p: Path = Path(), moveFirst: Boolean = true): Path {
+    if (pts.isEmpty()) return p
+    if (moveFirst) p.moveTo(pts[0].x, pts[0].y) else p.lineTo(pts[0].x, pts[0].y)
+    for (i in 1 until pts.size) {
+        val a = pts[i - 1]; val b = pts[i]
+        val mx = (a.x + b.x) / 2
+        p.cubicTo(mx, a.y, mx, b.y, b.x, b.y)
+    }
+    return p
+}
+
+@Composable
+private fun AxisRow(first: String, mid: String?, last: String) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        val st = MaterialTheme.typography.labelSmall
+        val c = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(first, style = st, color = c)
+        if (mid != null) Text(mid, style = st, color = c)
+        Text(last, style = st, color = c)
+    }
+}
+
 /**
  * 積み上げの面グラフ。series[k][i] は i 番目の点の k 番目の系列の値。
- * 指で触れた点の値を上に出す。
+ * 指でなぞると、その時点の内訳を吹き出しで出す。
  */
 @Composable
 fun StackedArea(
@@ -54,63 +149,63 @@ fun StackedArea(
     names: List<String>,
     colors: List<Color>,
     modifier: Modifier = Modifier,
+    height: Dp = 210.dp,
     axisLabel: (Int) -> String = { labels[it].take(4) },
 ) {
     var sel by remember(labels) { mutableStateOf<Int?>(null) }
     val n = labels.size
     if (n < 2 || series.isEmpty()) { Text("データがありません", modifier.padding(16.dp)); return }
     val totals = (0 until n).map { i -> series.sumOf { it[i].coerceAtLeast(0) } }
-    val max = (totals.maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat()
+    val max = (totals.maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat() * 1.08f
     val grid = MaterialTheme.colorScheme.outlineVariant
-    val onSurface = MaterialTheme.colorScheme.onSurface
+    val guide = MaterialTheme.colorScheme.onSurface
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().height(40.dp)) {
-            val i = sel ?: (n - 1)
+        Box(Modifier.fillMaxWidth()) {
             Column {
-                Text("${labels[i]}  合計 ${Yen.yen(totals[i])}", style = MaterialTheme.typography.labelLarge)
-                Text(
-                    names.indices.filter { series[it][i] != 0L }.joinToString("　") { "${names[it]} ${Yen.short(series[it][i])}" },
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                )
-            }
-        }
-        Canvas(
-            Modifier.fillMaxWidth().height(200.dp)
-                .pointerInput(n) {
-                    detectTapGestures { o -> sel = ((o.x / size.width) * (n - 1)).toInt().coerceIn(0, n - 1) }
-                }
-                .pointerInput(n) {
-                    detectDragGestures(onDragEnd = {}) { change, _ ->
-                        sel = ((change.position.x / size.width) * (n - 1)).toInt().coerceIn(0, n - 1)
+                Column(Modifier.height(48.dp)) {
+                    if (sel == null) {
+                        Text(Yen.yen(totals[n - 1]), style = MaterialTheme.typography.titleLarge)
+                        Text("${labels[n - 1]} 時点・なぞると内訳", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-        ) {
-            val w = size.width; val h = size.height
-            for (g in 1..4) { val y = h - h * g / 4f; drawLine(grid, Offset(0f, y), Offset(w, y), 1f) }
-            val x = { i: Int -> w * i / (n - 1f) }
-            val base = FloatArray(n)
-            for (k in series.indices) {
-                val top = FloatArray(n) { base[it] + series[k][it].coerceAtLeast(0).toFloat() }
-                val p = Path()
-                p.moveTo(x(0), h - h * top[0] / max)
-                for (i in 1 until n) p.lineTo(x(i), h - h * top[i] / max)
-                for (i in n - 1 downTo 0) p.lineTo(x(i), h - h * base[i] / max)
-                p.close()
-                drawPath(p, colors[k].copy(alpha = 0.85f))
-                for (i in 0 until n) base[i] = top[i]
+                Canvas(Modifier.fillMaxWidth().height(height).scrub(n, false) { sel = it }) {
+                    val w = size.width; val h = size.height
+                    grid(grid)
+                    val x = { k: Int -> w * k / (n - 1f) }
+                    val base = FloatArray(n)
+                    for (k in series.indices) {
+                        val top = FloatArray(n) { base[it] + series[k][it].coerceAtLeast(0).toFloat() }
+                        val upper = (0 until n).map { Offset(x(it), h - h * top[it] / max) }
+                        val lower = (n - 1 downTo 0).map { Offset(x(it), h - h * base[it] / max) }
+                        val p = smoothPath(upper)
+                        smoothPath(lower, p, moveFirst = false)
+                        p.close()
+                        drawPath(p, Brush.verticalGradient(listOf(colors[k].copy(alpha = 0.95f), colors[k].copy(alpha = 0.55f))))
+                        drawPath(smoothPath(upper), colors[k], style = Stroke(2.5f))
+                        for (j in 0 until n) base[j] = top[j]
+                    }
+                    sel?.let { s ->
+                        drawLine(guide.copy(alpha = 0.5f), Offset(x(s), 0f), Offset(x(s), h), 2f)
+                        val y = h - h * totals[s] / max
+                        drawCircle(surface, 9f, Offset(x(s), y)); drawCircle(guide, 6f, Offset(x(s), y))
+                    }
+                }
             }
-            sel?.let { drawLine(onSurface.copy(alpha = 0.6f), Offset(x(it), 0f), Offset(x(it), h), 2f) }
+            sel?.let { s ->
+                Tooltip(s / (n - 1f), listOf("${labels[s]}  ${Yen.yen(totals[s])}" to null) +
+                    names.indices.filter { series[it][s] != 0L }.reversed().map { "${names[it]} ${Yen.short(series[it][s])}" to colors[it] })
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(axisLabel(0), style = MaterialTheme.typography.labelSmall)
-            Text(axisLabel(n / 2), style = MaterialTheme.typography.labelSmall)
-            Text(axisLabel(n - 1), style = MaterialTheme.typography.labelSmall)
-        }
+        AxisRow(axisLabel(0), axisLabel(n / 2), axisLabel(n - 1))
         Legend(names, colors)
     }
 }
 
-/** 棒グラフ（1本または2本ずつ）。触れた棒の値を上に出す */
+/**
+ * 棒グラフ（1本または2本ずつ）。マイナスの値は0の線より下に出す。
+ * 指で触れた・なぞった棒の値を吹き出しで出す。
+ */
 @Composable
 fun Bars(
     labels: List<String>,
@@ -119,82 +214,157 @@ fun Bars(
     aName: String,
     bName: String? = null,
     aColor: Color = seriesColor(1),
-    bColor: Color = seriesColor(4),
+    bColor: Color = seriesColor(6),
     modifier: Modifier = Modifier,
+    height: Dp = 180.dp,
+    format: (Long) -> String = { Yen.yen(it) },
 ) {
     val n = labels.size
     var sel by remember(labels) { mutableStateOf<Int?>(null) }
     if (n == 0) { Text("データがありません", modifier.padding(16.dp)); return }
-    val max = (listOfNotNull(a.maxOrNull(), b?.maxOrNull()).maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat()
+    val all = a + (b ?: emptyList())
+    val hi = (all.maxOrNull() ?: 0L).coerceAtLeast(0L).toFloat()
+    val lo = (all.minOrNull() ?: 0L).coerceAtMost(0L).toFloat()
+    val pad = (hi - lo).coerceAtLeast(1f) * 0.08f
+    val span = hi - lo + pad
     val grid = MaterialTheme.colorScheme.outlineVariant
+    val zero = MaterialTheme.colorScheme.outline
     Column(modifier) {
-        val i = sel ?: (n - 1)
-        Text(
-            labels[i] + "　$aName ${Yen.yen(a[i])}" + (if (b != null && bName != null) "　$bName ${Yen.yen(b[i])}" else ""),
-            style = MaterialTheme.typography.labelLarge, modifier = Modifier.height(24.dp),
-        )
-        Canvas(
-            Modifier.fillMaxWidth().height(180.dp)
-                .pointerInput(n) { detectTapGestures { o -> sel = ((o.x / size.width) * n).toInt().coerceIn(0, n - 1) } }
-                .pointerInput(n) {
-                    detectDragGestures { change, _ -> sel = ((change.position.x / size.width) * n).toInt().coerceIn(0, n - 1) }
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.fillMaxWidth().height(height).padding(top = 40.dp).scrub(n, true) { sel = it }) {
+                val w = size.width; val h = size.height
+                grid(grid)
+                val y0 = h * (hi + pad) / span
+                val slot = w / n
+                val gap = slot * (if (n > 40) 0.12f else 0.22f)
+                val bw = if (b == null) slot - gap * 2 else (slot - gap * 2) / 2
+                val r = CornerRadius((bw / 2).coerceAtMost(10f))
+                fun bar(x0: Float, v: Long, c: Color, on: Boolean) {
+                    val hh = h * kotlin.math.abs(v) / span
+                    if (hh <= 0f) return
+                    val top = if (v >= 0) y0 - hh else y0
+                    val rr = if (v >= 0) RoundRect(x0, top, x0 + bw, top + hh, r, r, CornerRadius.Zero, CornerRadius.Zero)
+                    else RoundRect(x0, top, x0 + bw, top + hh, CornerRadius.Zero, CornerRadius.Zero, r, r)
+                    val p = Path().apply { addRoundRect(rr) }
+                    drawPath(p, if (on) c else c.copy(alpha = if (sel == null) 0.9f else 0.4f))
                 }
-        ) {
-            val w = size.width; val h = size.height
-            for (g in 1..4) { val y = h - h * g / 4f; drawLine(grid, Offset(0f, y), Offset(w, y), 1f) }
-            val slot = w / n
-            val bw = if (b == null) slot * 0.7f else slot * 0.38f
-            for (k in 0 until n) {
-                val x0 = slot * k + slot * 0.12f
-                val ha = h * a[k] / max
-                drawRect(if (sel == k) aColor else aColor.copy(alpha = 0.8f), Offset(x0, h - ha), Size(bw, ha))
-                if (b != null) {
-                    val hb = h * b[k] / max
-                    drawRect(if (sel == k) bColor else bColor.copy(alpha = 0.8f), Offset(x0 + bw, h - hb), Size(bw, hb))
+                for (k in 0 until n) {
+                    val x0 = slot * k + gap
+                    bar(x0, a[k], aColor, sel == k)
+                    if (b != null) bar(x0 + bw, b[k], bColor, sel == k)
                 }
+                if (lo < 0) drawLine(zero, Offset(0f, y0), Offset(w, y0), 2f)
             }
+            val i = sel ?: (n - 1)
+            Tooltip((i + 0.5f) / n, listOfNotNull(
+                labels[i] to null,
+                "$aName ${format(a[i])}" to aColor,
+                if (b != null && bName != null) "$bName ${format(b[i])}" to bColor else null,
+            ))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(labels.first(), style = MaterialTheme.typography.labelSmall)
-            if (n > 2) Text(labels[n / 2], style = MaterialTheme.typography.labelSmall)
-            Text(labels.last(), style = MaterialTheme.typography.labelSmall)
-        }
+        AxisRow(labels.first(), if (n > 2) labels[n / 2] else null, labels.last())
         if (b != null && bName != null) Legend(listOf(aName, bName), listOf(aColor, bColor))
     }
 }
 
-/** ドーナツ（割合）。真ん中に合計 */
+/**
+ * 折れ線グラフ（複数の系列）。最初の系列の下をグラデーションで塗る。
+ * 指でなぞった点の値を吹き出しで出す。base を渡すと、その値に点線を引く（目安など）
+ */
 @Composable
-fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier) {
+fun Lines(
+    labels: List<String>,
+    series: List<List<Double>>,
+    names: List<String>,
+    colors: List<Color>,
+    format: (Double) -> String,
+    modifier: Modifier = Modifier,
+    height: Dp = 180.dp,
+    base: Double? = null,
+    axisLabel: (Int) -> String = { labels[it] },
+) {
+    val n = labels.size
+    var sel by remember(labels) { mutableStateOf<Int?>(null) }
+    if (n < 2 || series.isEmpty()) { Text("データがありません", modifier.padding(16.dp)); return }
+    val vals = series.flatten() + listOfNotNull(base)
+    val hi = vals.maxOrNull() ?: 1.0
+    val lo = (vals.minOrNull() ?: 0.0).coerceAtMost(0.0)
+    val span = (hi - lo).takeIf { it > 0 } ?: 1.0
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val guide = MaterialTheme.colorScheme.onSurface
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    val zeroC = MaterialTheme.colorScheme.outline
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.fillMaxWidth().height(height).padding(top = 40.dp, bottom = 4.dp).scrub(n, false) { sel = it }) {
+                val w = size.width; val h = size.height
+                grid(grid)
+                val x = { i: Int -> w * i / (n - 1f) }
+                val y = { v: Double -> (h - h * ((v - lo) / (span * 1.05))).toFloat() }
+                if (lo < 0) drawLine(zeroC, Offset(0f, y(0.0)), Offset(w, y(0.0)), 1.5f)
+                base?.let { drawLine(zeroC, Offset(0f, y(it)), Offset(w, y(it)), 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
+                series.forEachIndexed { k, s ->
+                    val pts = s.indices.map { Offset(x(it), y(s[it])) }
+                    if (k == 0) {
+                        val fill = smoothPath(pts).apply { lineTo(pts.last().x, h); lineTo(pts.first().x, h); close() }
+                        drawPath(fill, Brush.verticalGradient(listOf(colors[k].copy(alpha = 0.35f), colors[k].copy(alpha = 0f))))
+                    }
+                    drawPath(smoothPath(pts), colors[k], style = Stroke(5f, cap = StrokeCap.Round))
+                }
+                val s = sel ?: (n - 1)
+                if (sel != null) drawLine(guide.copy(alpha = 0.4f), Offset(x(s), 0f), Offset(x(s), h), 2f)
+                series.forEachIndexed { k, v ->
+                    drawCircle(surface, 10f, Offset(x(s), y(v[s]))); drawCircle(colors[k], 7f, Offset(x(s), y(v[s])))
+                }
+            }
+            val i = sel ?: (n - 1)
+            Tooltip(i / (n - 1f), listOf(labels[i] to null) + series.indices.map { "${names[it]} ${format(series[it][i])}" to colors[it] })
+        }
+        AxisRow(axisLabel(0), axisLabel(n / 2), axisLabel(n - 1))
+        if (series.size > 1) Legend(names, colors)
+    }
+}
+
+/** ドーナツ（割合）。真ん中に合計。触れた項目を真ん中に出す */
+@Composable
+fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier, colorOf: (Int, String) -> Color = { i, _ -> seriesColor(i) }) {
     val total = items.sumOf { it.second.coerceAtLeast(0) }
     if (total <= 0) { Text("データがありません", modifier.padding(16.dp)); return }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(200.dp)) {
+    var sel by remember(items) { mutableStateOf<Int?>(null) }
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(220.dp).pointerInput(items) {
+                detectTapGestures { o ->
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    var ang = Math.toDegrees(kotlin.math.atan2((o.y - c.y).toDouble(), (o.x - c.x).toDouble())).toFloat() + 90f
+                    if (ang < 0) ang += 360f
+                    var acc = 0f
+                    sel = items.indices.firstOrNull { i -> acc += 360f * items[i].second.coerceAtLeast(0) / total; ang <= acc }
+                        .takeIf { it != sel }
+                }
+            }) {
+                val stroke = size.minDimension * 0.15f
+                val tl = Offset(stroke / 2, stroke / 2)
+                val sz = Size(size.width - stroke, size.height - stroke)
+                drawArc(track, 0f, 360f, false, topLeft = tl, size = sz, style = Stroke(stroke))
                 var start = -90f
-                val stroke = size.minDimension * 0.18f
-                items.forEachIndexed { i, (_, v) ->
+                items.forEachIndexed { i, (k, v) ->
                     val sweep = 360f * v.coerceAtLeast(0) / total
-                    drawArc(seriesColor(i), start, sweep, false,
-                        topLeft = Offset(stroke / 2, stroke / 2), size = Size(size.width - stroke, size.height - stroke),
-                        style = Stroke(stroke))
+                    val g = if (sweep > 4f) 1.6f else 0f
+                    val on = sel == null || sel == i
+                    drawArc(colorOf(i, k).copy(alpha = if (on) 1f else 0.3f), start + g / 2, (sweep - g).coerceAtLeast(0.1f), false,
+                        topLeft = tl, size = sz, style = Stroke(if (sel == i) stroke * 1.18f else stroke, cap = StrokeCap.Butt))
                     start += sweep
                 }
             }
-            Text(Yen.short(total), style = MaterialTheme.typography.titleMedium)
-        }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.fillMaxWidth()) {
-            items.forEachIndexed { i, (k, v) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(seriesColor(i)))
-                    Spacer(Modifier.width(8.dp))
-                    Text(k, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Text("${(v * 1000 / total) / 10.0}%", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(12.dp))
-                    Text(Yen.yen(v), style = MaterialTheme.typography.bodySmall)
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val s = sel
+                Text(if (s == null) "合計" else items[s].first, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(Yen.short(if (s == null) total else items[s].second), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (s != null) Text("${(items[s].second * 1000 / total) / 10.0}%", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -203,12 +373,12 @@ fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Legend(names: List<String>, colors: List<Color>) {
-    FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEachIndexed { i, s ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(colors[i]))
-                Spacer(Modifier.width(4.dp))
-                Text(s, style = MaterialTheme.typography.labelSmall)
+                Box(Modifier.size(8.dp).clip(CircleShape).background(colors[i]))
+                Spacer(Modifier.width(6.dp))
+                Text(s, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

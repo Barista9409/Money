@@ -11,11 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,23 +22,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import io.github.barista9409.money.data.Insights
 import io.github.barista9409.money.data.MoneyData
+import java.time.LocalDate
 import io.github.barista9409.money.data.Yen
 
-/** 分析：支出の内訳（項目を押すと中項目と明細）、収支の推移、予算 */
+/** 分析：支出の内訳（項目を押すと中項目と明細）、収支の推移（貯蓄率も）、予算、固定費、年払い */
 @Composable
 fun AnalysisScreen(d: MoneyData, startMonth: String?, startCat: String?) {
     var view by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth()) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            listOf("支出の内訳", "収支の推移", "予算").forEachIndexed { i, s ->
-                SegmentedButton(selected = view == i, onClick = { view = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(s) }
-            }
-        }
+        PillTabs(view, listOf("支出の内訳", "収支の推移", "予算", "固定費", "年払い"), { view = it })
         when (view) {
             0 -> Breakdown(d, startMonth, startCat)
             1 -> Trend(d)
-            else -> Budget(d)
+            2 -> Budget(d)
+            3 -> FixedCosts(d)
+            else -> Yearly(d)
         }
     }
 }
@@ -56,16 +58,14 @@ private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
         MonthSwitcher(month, d.months) { month = it; open = null }
         val cats = d.expenseByCategory(month)
         val total = cats.sumOf { it.second }
-        Section("支出 ${Yen.yen(total)}") {
+        Section("支出 ${Yen.yen(total)}", subtitle = "円グラフや項目を押すと詳しく") {
             Column {
-                Donut(cats)
+                Donut(cats, colorOf = { _, k -> catStyle(k).color })
                 Spacer(Modifier.height(8.dp))
-                Text("項目を押すと、中項目と明細を表示します", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 cats.forEach { (k, v) ->
                     ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k })
                     if (open == k) {
-                        Column(Modifier.padding(start = 46.dp, bottom = 8.dp)) {
+                        Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
                             d.midBreakdown(month, k).forEach { (mid, mv) ->
                                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                                     Text(mid, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -74,8 +74,12 @@ private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
                             }
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                             d.monthTransactions(month).filter { it.big == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
-                            Text("${k}の月別の推移", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                            val t = d.categoryTrend(k).takeLast(24)
+                            var span by remember(k) { mutableIntStateOf(24) }
+                            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${k}の月別の推移", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                Chips(span, listOf(12 to "1年", 24 to "2年", 0 to "全期間")) { span = it }
+                            }
+                            val t = d.categoryTrend(k).let { if (span == 0) it else it.takeLast(span) }
                             Bars(t.map { it.first }, t.map { it.second }, aName = k, aColor = catStyle(k).color)
                         }
                     }
@@ -93,13 +97,16 @@ private fun Trend(d: MoneyData) {
         Section("月別の収入と支出", action = { Chips(span, listOf(12 to "1年", 36 to "3年", 0 to "全期間")) { span = it } }) {
             val flows = d.monthlyFlow.let { if (span == 0) it else it.takeLast(span) }
             Column {
-                Bars(flows.map { it.month }, flows.map { it.income }, flows.map { it.expense }, "収入", "支出", aColor = Good, bColor = seriesColor(4))
+                Bars(flows.map { it.month }, flows.map { it.income }, flows.map { it.expense }, "収入", "支出", aColor = money.income, bColor = money.expense)
                 val avgI = if (flows.isNotEmpty()) flows.sumOf { it.income } / flows.size else 0
                 val avgE = if (flows.isNotEmpty()) flows.sumOf { it.expense } / flows.size else 0
-                Text("月平均　収入 ${Yen.yen(avgI)}　支出 ${Yen.yen(avgE)}", style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(top = 8.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Kpi("月平均の収入", Yen.short(avgI), modifier = Modifier.weight(1f), accent = money.income)
+                    Kpi("月平均の支出", Yen.short(avgE), modifier = Modifier.weight(1f), accent = money.expense)
+                }
             }
         }
+        SavingsRate(d, span)
         Section("年別の収支") {
             Column {
                 Row(Modifier.fillMaxWidth()) {
@@ -140,6 +147,107 @@ private fun Trend(d: MoneyData) {
     }
 }
 
+/** 貯蓄率の推移（終わった月だけ）。点線は期間全体の貯蓄率 */
+@Composable
+private fun SavingsRate(d: MoneyData, span: Int) {
+    val today = remember { LocalDate.now() }
+    val flows = remember(d, span) { Insights.completeFlows(d, today, span) }
+    val rates = remember(flows) { Insights.savingsRates(flows) }
+    val avg = Insights.savingsRate(flows)
+    Section("貯蓄率の推移", subtitle = "（収入−支出）÷ 収入。点線は期間全体の貯蓄率") {
+        Column {
+            if (rates.size < 2 || avg == null) { Note("データがありません"); return@Column }
+            // 極端な月（収入がとても少ない月など）でグラフがつぶれないよう、−100%〜100% に収める
+            Lines(rates.map { it.first }, listOf(rates.map { it.second.coerceIn(-1.0, 1.0) * 100 }), listOf("貯蓄率"),
+                listOf(MaterialTheme.colorScheme.primary), { "%.0f%%".format(it) }, base = avg * 100)
+            val years = flows.groupBy { it.month.take(4) }.toSortedMap().entries.toList().takeLast(5)
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                years.forEach { (y, v) ->
+                    val r = Insights.savingsRate(v)
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(y, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(r?.let { Insights.pct(it) } ?: "—", style = MaterialTheme.typography.titleSmall,
+                            color = if ((r ?: 0.0) >= 0.2) Good else if ((r ?: 0.0) < 0) Bad else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 毎月のように払っているもの（サブスク・保険・通信費など）を、年額の大きい順に */
+@Composable
+private fun FixedCosts(d: MoneyData) {
+    val today = remember { LocalDate.now() }
+    val list = remember(d) { Insights.recurring(d, today) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        if (list.isEmpty()) { Note("毎月の支払いは見つかりませんでした（1年分の明細が必要です）", Modifier.padding(20.dp)); return@Column }
+        val year = list.sumOf { it.yearly }
+        HeroCard("毎月の支払い（年額）", Yen.yen(year)) {
+            HeroNote("月あたり ${Yen.yen(year / 12)}・${list.size}件")
+            HeroNote("年額の大きいものから見直すと効果が大きくなります")
+        }
+        Section("見直しの候補", subtitle = "直近1年で6割以上の月に、同じくらいの額を払っているもの") {
+            Column {
+                list.forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CatIcon(r.big, 34)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Note("${r.big}・${r.mid}　月 ${Yen.yen(r.monthly)}・${r.months}か月")
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Yen.yen(r.yearly), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Note("年")
+                        }
+                    }
+                    Meter(r.yearly.toFloat() / list.first().yearly, catStyle(r.big).color, height = 4)
+                }
+            }
+        }
+    }
+}
+
+/** 年に1回など決まった時期に払っている大きな出費と、毎月積み立てておく額 */
+@Composable
+private fun Yearly(d: MoneyData) {
+    val today = remember { LocalDate.now() }
+    val list = remember(d) { Insights.seasonal(d, today) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        if (list.isEmpty()) { Note("決まった時期の出費は見つかりませんでした（2年分以上の明細が必要です）", Modifier.padding(20.dp)); return@Column }
+        val reserve = list.sumOf { it.reserve }
+        HeroCard("毎月積み立てておく額", Yen.yen(reserve)) {
+            HeroNote("年に1回などの出費 ${list.size}件・年 ${Yen.yen(list.sumOf { it.perYear })}")
+            HeroNote("この額を毎月よけておくと、出費の月に家計がへこみません")
+        }
+        // 月ごとの見込み（1月〜12月）
+        val byMonth = (1..12).map { m -> list.filter { m in it.months }.sumOf { it.perYear / it.months.size.coerceAtLeast(1) } }
+        Section("出費が集まる月", subtitle = "毎年の見込み（月ごと）") {
+            Bars((1..12).map { "${it}月" }, byMonth, aName = "見込み", aColor = MaterialTheme.colorScheme.tertiary, height = 150.dp)
+        }
+        Section("決まった時期の出費", subtitle = "直近3年で、2年以上同じ時期に払っているもの") {
+            Column {
+                list.forEach { s ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CatIcon(s.big, 34)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            Note("毎年 ${s.months.joinToString("・") { "${it}月" }}ごろ・${s.years}年分")
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Yen.yen(s.perYear), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Note("月 ${Yen.yen(s.reserve)}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Budget(d: MoneyData) {
     val months = d.months.takeLast(13)
@@ -150,13 +258,9 @@ private fun Budget(d: MoneyData) {
         if (rows.isEmpty()) { Text("予算のデータ（budgets.csv）がありません", Modifier.padding(16.dp)); return@Column }
         val tb = rows.sumOf { it.budget }; val ta = rows.sumOf { it.actual }
         HeroCard("予算の残り", if (tb >= ta) Yen.yen(tb - ta) else "−" + Yen.yen(ta - tb)) {
-            Text("使った額 ${Yen.yen(ta)} ／ 予算 ${Yen.yen(tb)}", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer)
-            LinearProgressIndicator(
-                progress = { if (tb > 0) (ta.toFloat() / tb).coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).clip(RoundedCornerShape(4.dp)),
-                color = if (ta > tb) Bad else seriesColor(0), trackColor = MaterialTheme.colorScheme.surface,
-            )
+            HeroNote("使った額 ${Yen.yen(ta)} ／ 予算 ${Yen.yen(tb)}")
+            Spacer(Modifier.height(8.dp))
+            Meter(if (tb > 0) ta.toFloat() / tb else 0f, if (ta > tb) Color(0xFFFFB4B4) else Color.White, track = Color.White.copy(alpha = 0.18f))
         }
         rows.groupBy { it.kind }.forEach { (kind, list) ->
             Section(kind) {
@@ -171,11 +275,7 @@ private fun Budget(d: MoneyData) {
                                     Text(r.big, Modifier.weight(1f))
                                     Text("${Yen.fmt(r.actual)} / ${Yen.fmt(r.budget)}", style = MaterialTheme.typography.bodySmall)
                                 }
-                                LinearProgressIndicator(
-                                    progress = { pct.coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
-                                    color = if (pct > 1f) Bad else catStyle(r.big).color, trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                )
+                                Meter(pct, if (pct > 1f) Bad else catStyle(r.big).color, Modifier.padding(top = 5.dp), height = 6)
                                 Text(if (r.left >= 0) "残り ${Yen.yen(r.left)}" else "${Yen.yen(-r.left)} 超過",
                                     style = MaterialTheme.typography.labelSmall, color = if (r.left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else Bad)
                             }

@@ -14,6 +14,7 @@ import java.net.URL
  * Money-data（非公開リポジトリ）から CSV を読む（書き込みは sync/MoneyDataWriter が行う）。
  * moneyforward/<取得日>/ のフォルダを重ね、同じファイルは新しい取得日のものを使う。
  * corrections/transfers.csv があれば、そこに挙がった明細を振替として扱う。
+ * corrections/manual.csv（アプリで手で直した判定）は、そのあとに当てる。
  * 受け取ったファイルは端末の中（アプリ専用の領域）に控え、通信できないときもそれを表示する。
  * 中身は Git の sha で決まるので、変わっていないファイルは二度取りに行かない。
  */
@@ -48,7 +49,7 @@ class DataSource(private val context: Context) {
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
-        for (p in listOf(CORRECTIONS, FAMILY)) all[p]?.let { files[p] = it }
+        for (p in listOf(CORRECTIONS, FAMILY, MANUAL)) all[p]?.let { files[p] = it }
         var fetched = 0
         for ((_, sha) in files) {
             val f = File(blobs, sha)
@@ -89,6 +90,7 @@ class DataSource(private val context: Context) {
             .flatMap { MoneyData.parseTransactions(read(files.getValue(it))) }
             .let { Transfers.classify(it, Transfers.familyPattern(text(FAMILY))) }
             .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
+            .let { MoneyData.applyCorrections(it, text(MANUAL)) }
             .sortedWith(compareByDescending<Tx> { it.date }.thenBy { it.id })
         return MoneyData(
             snapshot = snapshot,
@@ -154,6 +156,8 @@ class DataSource(private val context: Context) {
     companion object {
         const val CORRECTIONS = "corrections/transfers.csv"
         const val FAMILY = "corrections/family_names.txt"
+        /** アプリで手で直した振替の判定（tools/classify_transfers.py が作り直しても消えないよう、別のファイルにする） */
+        const val MANUAL = "corrections/manual.csv"
         private val SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/asset_history\\.csv$")
 
         private val IN_SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/(.+\\.csv)$")

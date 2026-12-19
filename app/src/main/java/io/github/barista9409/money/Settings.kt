@@ -85,5 +85,13 @@ class Settings(context: Context) {
         get() = p.getBoolean("mf_auto_sync", true)
         set(v) = p.edit { putBoolean("mf_auto_sync", v) }
 
+    /** 資産配分の目標（種類 → ％）。設定していなければ空 */
+    var allocationTargets: Map<String, Int>
+        get() = p.getString("alloc_targets", "").orEmpty().split(';').mapNotNull { e ->
+            val k = e.substringBefore('=', ""); val v = e.substringAfter('=', "").toIntOrNull()
+            if (k.isBlank() || v == null) null else k to v
+        }.toMap()
+        set(v) = p.edit { putString("alloc_targets", v.filterValues { it > 0 }.entries.joinToString(";") { "${it.key}=${it.value}" }) }
+
     private companion object { const val KEY_ALIAS = "money-token" }
 }

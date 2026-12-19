@@ -38,7 +38,7 @@ fun HistorySection(title: String, d: MoneyData, points: List<HistoryPoint>) {
             labels = shown.map { it.label },
             series = kinds.map { k -> shown.map { it.parts[k] ?: 0L } },
             names = kinds,
-            colors = kinds.map { seriesColor(KINDS.indexOf(it)) },
+            colors = kinds.map { kindColor(it) },
             axisLabel = { shown[it].date.take(4) },
         )
     }

@@ -203,9 +203,27 @@ data class MoneyData(
          */
         fun applyCorrections(tx: List<Tx>, text: String?): List<Tx> {
             if (text.isNullOrBlank()) return tx
-            val fix = Csv.records(text).filter { it["判定"] == "振替" }.associate { it["ID"].orEmpty() to it["理由"].orEmpty() }
+            val fix = Csv.records(text).filter { it["判定"] == "振替" || it["判定"] == NOT_TRANSFER }
+                .associate { it["ID"].orEmpty() to Pair(it["判定"] == "振替", it["理由"].orEmpty()) }
             if (fix.isEmpty()) return tx
-            return tx.map { t -> fix[t.id]?.let { t.copy(transfer = true, note = it.ifBlank { "振替" }) } ?: t }
+            return tx.map { t ->
+                val (on, why) = fix[t.id] ?: return@map t
+                if (on) t.copy(transfer = true, note = why.ifBlank { "振替" }) else t.copy(transfer = false, note = "")
+            }
+        }
+
+        /** 手で直した判定（corrections/manual.csv）で「振替でない」とした明細 */
+        const val NOT_TRANSFER = "振替でない"
+        const val MANUAL_HEADER = "ID,判定,理由,日付,内容,金額,保有金融機関"
+
+        /**
+         * 手で直した判定のファイルに1件足す（同じ ID の行は置き換える）。toTransfer が true なら振替にする、false なら振替をはずす
+         */
+        fun addManualCorrection(current: String?, t: Tx, toTransfer: Boolean): String {
+            val rows = current?.let { Csv.parse(it).drop(1) }.orEmpty().filter { it.firstOrNull() != t.id && it.any { c -> c.isNotBlank() } }
+            val row = listOf(t.id, if (toTransfer) "振替" else NOT_TRANSFER, if (toTransfer) "手で振替にした" else "手で振替をはずした",
+                t.date, t.content, t.amount.toString(), t.account)
+            return MANUAL_HEADER + "\n" + Csv.write(rows + listOf(row))
         }
 
         fun parseHoldings(text: String) = Csv.records(text).map {

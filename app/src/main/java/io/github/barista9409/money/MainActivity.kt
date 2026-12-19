@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,10 +33,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +49,13 @@ import io.github.barista9409.money.ui.AnalysisScreen
 import io.github.barista9409.money.ui.AssetsScreen
 import io.github.barista9409.money.ui.HomeScreen
 import io.github.barista9409.money.ui.MainViewModel
+import io.github.barista9409.money.ui.MoneyTheme
 import io.github.barista9409.money.ui.MoreScreen
+import io.github.barista9409.money.ui.SyncStatus
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.font.FontWeight
 import io.github.barista9409.money.ui.TxScreen
 import io.github.barista9409.money.update.Updater
 
@@ -118,24 +119,36 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (tab == Tab.Home) "Money" else tab.label) },
+                title = {
+                    Text(if (tab == Tab.Home) "Money" else tab.label, style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                },
                 actions = {
-                    if (vm.syncing) CircularProgressIndicator(Modifier.padding(12.dp))
+                    if (vm.syncing || vm.mfSyncing || vm.correcting) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
                     else IconButton(onClick = { vm.sync() }) { Icon(Icons.Default.Refresh, "更新") }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t, onClick = { go(t) },
                         icon = { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                     )
                 }
             }
         },
         snackbarHost = { SnackbarHost(snack) },
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             val d = vm.data
@@ -154,25 +167,15 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                 }
             } else when (tab) {
                 Tab.Home -> HomeScreen(d,
+                    status = SyncStatus(vm.settings.lastMfSync, vm.settings.lastMfResult, vm.settings.lastSync, vm.syncing || vm.mfSyncing),
                     onGo = { when (it) { "tx" -> go(Tab.Tx); "analysis" -> go(Tab.Analysis); else -> go(Tab.Assets) } },
-                    onOpenCategory = { m, c -> go(Tab.Analysis); anMonth = m; anCat = c })
-                Tab.Tx -> TxScreen(d, txAccount) { txAccount = it }
+                    onOpenCategory = { m, c -> go(Tab.Analysis); anMonth = m; anCat = c },
+                    onOpenSettings = { go(Tab.More); openSettings = true })
+                Tab.Tx -> TxScreen(d, txAccount, { txAccount = it }, vm.correcting, vm::setTransfer)
                 Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
-                Tab.Assets -> AssetsScreen(d) { go(Tab.Tx); txAccount = it }
+                Tab.Assets -> AssetsScreen(d, vm.targets, { go(Tab.Tx); txAccount = it }, { go(Tab.More); openSettings = true })
                 Tab.More -> {}
             }
         }
     }
-}
-
-@Composable
-private fun MoneyTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
 }

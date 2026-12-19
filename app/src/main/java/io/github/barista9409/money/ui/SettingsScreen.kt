@@ -30,6 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.input.KeyboardType
+import io.github.barista9409.money.data.KINDS
 import io.github.barista9409.money.sync.MfClient
 import io.github.barista9409.money.sync.MfLoginActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -173,6 +178,8 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
             }
         }
 
+        AllocationTargets(vm)
+
         Section("プライバシー") {
             ToggleRow("スクリーンショットを禁止する", noShots) { noShots = it; s.blockScreenshots = it; onScreenshotsChanged() }
         }
@@ -192,5 +199,42 @@ private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(value, onChange)
+    }
+}
+
+/** 資産配分の目標（種類ごとの％）。合計が100%のときだけ保存できる */
+@Composable
+private fun AllocationTargets(vm: MainViewModel) {
+    val s = vm.settings
+    val init = remember { s.allocationTargets }
+    val values = remember { mutableStateMapOf<String, String>().apply { KINDS.forEach { k -> put(k, init[k]?.toString().orEmpty()) } } }
+    var saved by remember { mutableStateOf<String?>(null) }
+    Section("資産配分の目標", subtitle = "資産タブの「資産配分」で、今の比率とのずれと動かす額を出します") {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            KINDS.forEach { k ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Dot(kindColor(k), 10)
+                    Text(k, Modifier.weight(1f).padding(start = 10.dp))
+                    OutlinedTextField(
+                        values[k].orEmpty(), { v -> values[k] = v.filter { it.isDigit() }.take(3); saved = null },
+                        Modifier.width(110.dp), singleLine = true, suffix = { Text("%") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                }
+            }
+            val sum = KINDS.sumOf { values[it]?.toIntOrNull() ?: 0 }
+            Text("合計 $sum%", style = MaterialTheme.typography.labelLarge, color = if (sum == 100 || sum == 0) MaterialTheme.colorScheme.onSurface else Bad)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = sum == 100, onClick = {
+                    s.allocationTargets = KINDS.associateWith { values[it]?.toIntOrNull() ?: 0 }
+                    vm.targetsChanged(); saved = "保存しました"
+                }) { Text("保存") }
+                TextButton(onClick = {
+                    KINDS.forEach { values[it] = "" }; s.allocationTargets = emptyMap(); vm.targetsChanged(); saved = "目標を消しました"
+                }) { Text("目標を消す") }
+            }
+            if (sum != 100 && sum != 0) Note("合計を100%にすると保存できます")
+            saved?.let { Note(it) }
+        }
     }
 }

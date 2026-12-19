@@ -9,7 +9,11 @@ import androidx.lifecycle.viewModelScope
 import io.github.barista9409.money.Settings
 import io.github.barista9409.money.data.DataSource
 import io.github.barista9409.money.data.MoneyData
+import io.github.barista9409.money.data.Tx
 import io.github.barista9409.money.sync.MfSync
+import io.github.barista9409.money.sync.MoneyDataWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -44,6 +48,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 message = e.message ?: e.toString()
                 settings.lastMfResult = "失敗：${e.message}"
             } finally { mfSyncing = false; mfProgress = null }
+        }
+    }
+
+    var correcting by mutableStateOf(false); private set
+
+    /** 資産配分の目標（設定で変えたら読み直す） */
+    var targets by mutableStateOf(settings.allocationTargets); private set
+    fun targetsChanged() { targets = settings.allocationTargets }
+
+    /**
+     * 明細を手で「振替にする／振替をはずす」。Money-data の corrections/manual.csv に書き、読み込み直す
+     * （GitHub の鍵に Contents の Read and write が必要）
+     */
+    fun setTransfer(t: Tx, toTransfer: Boolean) {
+        if (correcting) return
+        correcting = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    source.sync()  // 最新の manual.csv に足すため、先に受け取り直す
+                    val text = MoneyData.addManualCorrection(source.cachedText(DataSource.MANUAL), t, toTransfer)
+                    MoneyDataWriter(settings.dataRepo, settings.token)
+                        .commit(mapOf(DataSource.MANUAL to text), (if (toTransfer) "振替にする" else "振替をはずす") + "：${t.date} ${t.content}（Money アプリ）")
+                }
+                data = source.sync().first
+                message = if (toTransfer) "振替にしました（収入・支出に数えません）" else "振替をはずしました（収入・支出に数えます）"
+            } catch (e: Exception) {
+                message = "直せませんでした：${e.message ?: e.javaClass.simpleName}"
+            } finally { correcting = false }
         }
     }
 

@@ -18,6 +18,9 @@ object Transfers {
     private val NAMED = Regex("(?:振込|フリコミ\\d*)\\s*(.+)")
     private val SMBC_CARD = Regex("ミツイスミトモカ-?ド|ミツイスミトモカード|SMBCカ-ド")
 
+    /** 証券・暗号資産の口座との入出金らしい内容か（入金と運用の成果を分けるのに使う） */
+    fun isInvest(content: String): Boolean = INVEST.containsMatchIn(content)
+
     /** 家族の名前（「アオキ レオ」のように1行に1人）から、空白の有無を問わない正規表現を作る */
     fun familyPattern(text: String?): Regex? {
         val names = text.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
