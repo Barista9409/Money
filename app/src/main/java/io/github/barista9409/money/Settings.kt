@@ -85,13 +85,29 @@ class Settings(context: Context) {
         get() = p.getBoolean("mf_auto_sync", true)
         set(v) = p.edit { putBoolean("mf_auto_sync", v) }
 
-    /** 資産配分の目標（種類 → ％）。設定していなければ空 */
+    /** 資産配分の目標（種類 → ％）。自分で決めていなければ代表的な目安（DEFAULT_TARGETS）を使う */
     var allocationTargets: Map<String, Int>
-        get() = p.getString("alloc_targets", "").orEmpty().split(';').mapNotNull { e ->
+        get() = if (!p.contains("alloc_targets")) DEFAULT_TARGETS else p.getString("alloc_targets", "").orEmpty().split(';').mapNotNull { e ->
             val k = e.substringBefore('=', ""); val v = e.substringAfter('=', "").toIntOrNull()
             if (k.isBlank() || v == null) null else k to v
         }.toMap()
         set(v) = p.edit { putString("alloc_targets", v.filterValues { it > 0 }.entries.joinToString(";") { "${it.key}=${it.value}" }) }
+    /** 目標が代表的な目安のまま（自分で決めていない） */
+    val allocationIsDefault: Boolean get() = !p.contains("alloc_targets")
+    /** 目標を代表的な目安に戻す */
+    fun resetAllocationTargets() = p.edit { remove("alloc_targets") }
 
-    private companion object { const val KEY_ALIAS = "money-token" }
+    /** 全体の代わりに見るグループ（空なら全体）。選ぶと、すべてのタブがそのグループの口座だけで計算される */
+    var selectedGroup: String
+        get() = p.getString("selected_group", "").orEmpty()
+        set(v) = p.edit { putString("selected_group", v) }
+
+    companion object {
+        private const val KEY_ALIAS = "money-token"
+        /**
+         * 資産配分の代表的な目安（働く世代の家計で、生活防衛資金を残しつつ長期で増やす配分）。
+         * 現金25%・投資信託（分散）45%・個別株10%・年金（確定拠出など）20%
+         */
+        val DEFAULT_TARGETS = mapOf("預金・現金" to 25, "投資信託" to 45, "株式(現物)" to 10, "年金" to 20)
+    }
 }

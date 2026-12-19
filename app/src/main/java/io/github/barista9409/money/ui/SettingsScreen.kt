@@ -3,6 +3,7 @@ package io.github.barista9409.money.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
+import io.github.barista9409.money.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -207,10 +208,12 @@ private fun ToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
 private fun AllocationTargets(vm: MainViewModel) {
     val s = vm.settings
     val init = remember { s.allocationTargets }
+    var isDefault by remember { mutableStateOf(s.allocationIsDefault) }
     val values = remember { mutableStateMapOf<String, String>().apply { KINDS.forEach { k -> put(k, init[k]?.toString().orEmpty()) } } }
     var saved by remember { mutableStateOf<String?>(null) }
-    Section("資産配分の目標", subtitle = "資産タブの「資産配分」で、今の比率とのずれと動かす額を出します") {
+    Section("資産配分の目標", subtitle = "資産タブの「計画」で、今の比率とのずれと動かす額を出します") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (isDefault) Note("いまは代表的な目安（現金25%・投資信託45%・個別株10%・年金20%）です。年齢や収入の安定さ、取れるリスクに合わせて変えてください")
             KINDS.forEach { k ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(kindColor(k), 10)
@@ -227,13 +230,15 @@ private fun AllocationTargets(vm: MainViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = sum == 100, onClick = {
                     s.allocationTargets = KINDS.associateWith { values[it]?.toIntOrNull() ?: 0 }
-                    vm.targetsChanged(); saved = "保存しました"
+                    isDefault = false; vm.targetsChanged(); saved = "保存しました"
                 }) { Text("保存") }
-                TextButton(onClick = {
-                    KINDS.forEach { values[it] = "" }; s.allocationTargets = emptyMap(); vm.targetsChanged(); saved = "目標を消しました"
-                }) { Text("目標を消す") }
+                if (!isDefault) TextButton(onClick = {
+                    s.resetAllocationTargets(); isDefault = true
+                    KINDS.forEach { k -> values[k] = Settings.DEFAULT_TARGETS[k]?.toString().orEmpty() }
+                    vm.targetsChanged(); saved = "代表的な目安に戻しました"
+                }) { Text("目安に戻す") }
             }
-            if (sum != 100 && sum != 0) Note("合計を100%にすると保存できます")
+            if (sum != 100) Note("合計を100%にすると保存できます")
             saved?.let { Note(it) }
         }
     }

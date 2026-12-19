@@ -336,7 +336,7 @@ object Insights {
         val rate: Double? get() = profitRate(h)
     }
 
-    fun holdingMoves(d: MoneyData): List<HoldingMove> {
+    fun holdingMoves(d: MoneyData, kinds: List<String> = INVEST_KINDS): List<HoldingMove> {
         val hist = d.holdingHistory
         val latestDate = hist.lastOrNull()?.first
         val older = hist.filter { latestDate == null || it.first < latestDate }
@@ -344,12 +344,115 @@ object Insights {
         val prev = older.lastOrNull()
         val month = monthLimit?.let { lim -> older.lastOrNull { it.first <= lim } }
         fun find(snap: Pair<String, List<Holding>>?, h: Holding) = snap?.second?.firstOrNull { it.key == h.key }
-        return d.holdings.filter { it.kind in INVEST_KINDS }.sortedByDescending { it.value }.map { h ->
+        return d.holdings.filter { it.kind in kinds }.sortedByDescending { it.value }.map { h ->
             val p = find(prev, h); val m = find(month, h)
             HoldingMove(h,
                 prev?.first?.takeIf { p != null }, if (p?.profit != null && h.profit != null) h.profit - p.profit else null,
                 month?.first?.takeIf { m != null }, if (m?.profit != null && h.profit != null) h.profit - m.profit else null)
         }
+    }
+
+    // ───── 銘柄ごとのまとめと、持ち続けるかの目安 ─────
+
+    /** 銘柄の型（名前と種類から見分ける） */
+    enum class Style(val label: String, val swing: String) {
+        STOCK("個別株", "大"), ETF("ETF", "中"), INDEX("インデックス", "中"), BALANCE("バランス", "小〜中"), BOND("債券", "小"),
+        GOLD("金", "中"), EMERGING("新興国", "大"), ACTIVE("アクティブ", "中〜大"), LEVERAGE("レバレッジ", "特大"), CRYPTO("暗号資産", "特大"),
+    }
+
+    fun style(kind: String, name: String): Style {
+        val n = Text.normalize(name)
+        fun has(vararg w: String) = w.any { n.contains(Text.normalize(it)) }
+        return when {
+            kind == "暗号資産" -> Style.CRYPTO
+            has("レバレッジ", "ブル", "ベア", "2倍", "3倍", "4.3倍") -> Style.LEVERAGE
+            has("ゴールド", "純金", "金上場", "金etf", "金ファンド") -> Style.GOLD
+            has("新興国", "エマ株", "エマージング") && !has("債") -> Style.EMERGING
+            has("バランス", "8資産", "4資産") -> Style.BALANCE
+            has("債") -> Style.BOND
+            kind == "株式(現物)" && has("etf", "上場投信", "上場信託", "etn") -> Style.ETF
+            kind == "株式(現物)" -> Style.STOCK
+            has("インデックス", "インデ", "s&p", "オール・カントリー", "オールカントリー", "全世界", "全米", "topix", "日経225", "先進国", "vti") -> Style.INDEX
+            else -> Style.ACTIVE
+        }
+    }
+
+    /** 持ち続けるかの目安。level 0＝持ち続けやすい、1＝確かめたい点がある、2＝見直し候補 */
+    data class Risk(val level: Int, val reasons: List<String>) {
+        val label: String get() = when (level) { 0 -> "持ち続けやすい"; 1 -> "確かめたい点あり"; else -> "見直し候補" }
+    }
+
+    /** 同じ銘柄（種類と名前が同じ）を口座をまたいでまとめたもの */
+    data class SecurityGroup(
+        val kind: String, val name: String, val style: Style, val items: List<HoldingMove>,
+        val value: Long, val profit: Long?, val dayChange: Long?, val prevMove: Long?, val monthMove: Long?,
+        /** 資産総額に占める割合 */
+        val share: Double, val risk: Risk,
+    ) {
+        val rate: Double? get() = profit?.let { p -> (value - p).takeIf { it > 0 }?.let { p.toDouble() / it } }
+    }
+
+    const val RISK_KINDS_NOTE = "一般的な目安です。投資の助言ではありません"
+
+    /**
+     * 有価証券を銘柄ごとにまとめ、持ち続けるかの目安をつける（株式・投資信託・暗号資産・年金の商品）。
+     * 目安は、銘柄の型（個別株・インデックス・アクティブなど）、資産総額に占める割合、評価損益率から決める
+     */
+    fun securityGroups(d: MoneyData): List<SecurityGroup> {
+        val total = (d.latest?.total ?: d.holdings.sumOf { it.value }).takeIf { it > 0 } ?: 1L
+        val kinds = INVEST_KINDS + "年金"
+        val moves = holdingMoves(d, kinds).filter { it.h.value > 0 }
+        fun sumOrNull(v: List<Long?>) = if (v.all { it == null }) null else v.sumOf { it ?: 0L }
+        return moves.groupBy { it.h.kind to it.h.name }.map { (k, v) ->
+            val value = v.sumOf { it.h.value }
+            val profit = sumOrNull(v.map { it.h.profit })
+            val st = style(k.first, k.second)
+            val share = value.toDouble() / total
+            val rate = profit?.let { p -> (value - p).takeIf { it > 0 }?.let { p.toDouble() / it } }
+            SecurityGroup(k.first, k.second, st, v.sortedByDescending { it.h.value }, value, profit,
+                sumOrNull(v.map { it.h.dayChange }), sumOrNull(v.map { it.prevMove }), sumOrNull(v.map { it.monthMove }),
+                share, risk(st, share, rate, v.any { it.h.institution.contains("持株") }))
+        }.sortedByDescending { it.value }
+    }
+
+    /** 持ち続けるかの目安（型・割合・損益率から） */
+    fun risk(st: Style, share: Double, rate: Double?, holdingsPlan: Boolean = false): Risk {
+        var level = 0
+        val why = mutableListOf<String>()
+        fun add(l: Int, s: String) { level = maxOf(level, l); why += s }
+        val sh = pct(share)
+        when (st) {
+            Style.STOCK -> {
+                when {
+                    share > STOCK_LIMIT -> add(2, "1社で資産の$sh。業績や不祥事で大きく減るおそれがあるので、少しずつ分散を")
+                    share > 0.05 -> add(1, "1社で資産の$sh。10%を超えないように見ておく")
+                    else -> add(0, "資産に占める割合は$sh で小さめ")
+                }
+                if (holdingsPlan) add(if (share > 0.05) 1 else 0, "持株会：給料と資産が同じ会社にかたよる")
+                if (rate != null && rate >= 1.0) add(1, "評価益が元本の2倍超。割合が増えすぎていないか確かめる")
+                if (rate != null && rate <= -0.3) add(1, "大きく値下がり。買った理由が今も成り立つか確かめる（損だけを理由に売らない）")
+            }
+            Style.LEVERAGE -> add(2, "レバレッジ型は、上げ下げをくり返すと目減りしやすく、長く持つのに向かない")
+            Style.CRYPTO -> when {
+                share > 0.05 -> add(2, "値動きがとても大きい暗号資産が資産の$sh。5%以内が目安")
+                share > 0.02 -> add(1, "値動きがとても大きい。資産の$sh なので増やしすぎない")
+                else -> add(0, "値動きはとても大きいが、資産の$sh と少額")
+            }
+            Style.ACTIVE -> add(1, "アクティブ型・テーマ型は手数料が高めで、指数に勝ち続けるのは難しい。成績と信託報酬を指数と比べる")
+            Style.EMERGING -> if (share > 0.15) add(1, "新興国は値動きが大きい。資産の$sh は多め（1〜2割までが目安）")
+                else add(0, "値動きは大きいが、分散の一部として持つなら続けやすい")
+            Style.GOLD -> if (share > 0.15) add(1, "金は利息・配当がない。資産の$sh は多め（1割前後が目安）")
+                else add(0, "株と違う動きをして、全体のぶれを抑える（利息・配当はない）")
+            Style.ETF -> add(0, "上場している投資信託。中身の指数と手数料を確かめておく")
+            Style.BOND -> add(0, "値動きが小さく、全体のぶれを抑える")
+            Style.BALANCE -> add(0, "1本で幅広く分散。そのまま続けやすい")
+            Style.INDEX -> add(0, "低い手数料で幅広く分散。長く持つのに向く")
+        }
+        if (st != Style.STOCK && st != Style.INDEX && st != Style.BALANCE && st != Style.BOND && share > 0.25)
+            add(1, "1本で資産の$sh。かたよりすぎていないか確かめる")
+        if (st != Style.STOCK && rate != null && rate <= -0.2)
+            add(level, "含み損は一時的なことも多い。分散された商品なら、下がったことだけを理由に売らない")
+        return Risk(level, why)
     }
 
     // ───── 将来の見込み ─────
@@ -385,6 +488,7 @@ object Insights {
     }
 
     fun allowance(d: MoneyData, today: LocalDate): Allowance? {
+        if (d.group != null) return null  // 予算は家計全体のもの
         val rows = d.budgetRows(ym(today))
         // 区分が「変動費」の予算だけを使う（区分が書かれていなければ全部を変動費とみなす）
         val variable = rows.filter { it.kind == "変動費" }.ifEmpty { rows.filter { it.kind != "固定費" } }

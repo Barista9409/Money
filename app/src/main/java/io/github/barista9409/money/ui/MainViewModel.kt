@@ -1,6 +1,7 @@
 package io.github.barista9409.money.ui
 
 import android.app.Application
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.barista9409.money.Settings
 import io.github.barista9409.money.data.DataSource
+import io.github.barista9409.money.data.Groups
 import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Tx
 import io.github.barista9409.money.sync.MfSync
@@ -53,9 +55,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var correcting by mutableStateOf(false); private set
 
+    /** 見ているグループ（空なら全体）。選ぶと、ホーム・入出金・分析・資産のすべてがそのグループの口座だけで計算される */
+    var group by mutableStateOf(settings.selectedGroup); private set
+    /** 使えるグループ（名前 → 口座） */
+    val groups: Map<String, List<String>> by derivedStateOf { data?.let(Groups::of).orEmpty() }
+    /** 画面に出すデータ（グループを選んでいれば、その口座だけ） */
+    val view: MoneyData? by derivedStateOf {
+        val d = data ?: return@derivedStateOf null
+        val acc = groups[group]
+        if (group.isBlank() || acc == null) d else Groups.apply(d, group, acc.toSet())
+    }
+
+    fun selectGroup(name: String) { group = name; settings.selectedGroup = name }
+
+    var savingGroups by mutableStateOf(false); private set
+
+    /**
+     * グループを保存する（Money-data の app/groups.csv。GitHub の鍵に Contents の Read and write が必要）。
+     * select を渡すと、保存のあとそのグループを選ぶ（空なら全体）
+     */
+    fun saveGroups(next: Map<String, List<String>>, what: String, select: String? = null) {
+        if (savingGroups) return
+        savingGroups = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    MoneyDataWriter(settings.dataRepo, settings.token).commit(mapOf(Groups.FILE to Groups.write(next)), "グループ：$what（Money アプリ）")
+                }
+                data = source.sync().first
+                if (select != null) selectGroup(select) else if (group.isNotBlank() && group !in next) selectGroup("")
+                message = "グループを保存しました（$what）"
+            } catch (e: Exception) {
+                message = "保存できませんでした：${e.message ?: e.javaClass.simpleName}"
+            } finally { savingGroups = false }
+        }
+    }
+
     /** 資産配分の目標（設定で変えたら読み直す） */
     var targets by mutableStateOf(settings.allocationTargets); private set
-    fun targetsChanged() { targets = settings.allocationTargets }
+    var targetsDefault by mutableStateOf(settings.allocationIsDefault); private set
+    fun targetsChanged() { targets = settings.allocationTargets; targetsDefault = settings.allocationIsDefault }
 
     /**
      * 明細を手で「振替にする／振替をはずす」。Money-data の corrections/manual.csv に書き、読み込み直す

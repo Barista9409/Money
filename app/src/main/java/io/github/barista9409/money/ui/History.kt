@@ -27,7 +27,8 @@ import io.github.barista9409.money.data.Yen
 fun HistorySection(title: String, d: MoneyData, points: List<HistoryPoint>) {
     var years by remember(points) { mutableIntStateOf(0) }
     Section(title, action = { Chips(years, listOf(1 to "1年", 3 to "3年", 0 to "全期間")) { years = it } }) {
-        val all = d.chartPoints(points)
+        // 月末の点が少ない（新しく作ったグループなど）ときは、同期した日ごとの点をそのまま使う
+        val all = d.chartPoints(points).let { if (it.size < 2) points else it }
         val shown = if (years == 0 || all.isEmpty()) all else {
             val lastYm = all.last().date.take(7)
             val cut = (lastYm.take(4).toInt() - years).toString() + lastYm.drop(4)

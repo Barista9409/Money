@@ -47,14 +47,14 @@ import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Yen
 
 @Composable
-fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, onOpenAccount: (String) -> Unit, onEditTargets: () -> Unit) {
+fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onOpenAccount: (String) -> Unit, onEditTargets: () -> Unit) {
     var view by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth()) {
         PillTabs(view, listOf("資産", "有価証券", "計画"), { view = it })
         when (view) {
             0 -> AssetsMain(d, onOpenAccount)
             1 -> SecuritiesTab(d)
-            else -> PlanTab(d, targets, onEditTargets)
+            else -> PlanTab(d, targets, targetsDefault, onEditTargets)
         }
     }
 }
@@ -172,10 +172,10 @@ private fun SecuritiesTab(d: MoneyData) {
 
 /** 計画：資産配分の目標・ローン完済・将来の見込み */
 @Composable
-private fun PlanTab(d: MoneyData, targets: Map<String, Int>, onEditTargets: () -> Unit) {
+private fun PlanTab(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onEditTargets: () -> Unit) {
     val today = remember { LocalDate.now() }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        AllocationSection(d, targets, onEditTargets)
+        AllocationSection(d, targets, targetsDefault, onEditTargets)
         LoanSection(d, today)
         ProjectionSection(d, today)
     }
@@ -223,58 +223,99 @@ private fun SecuritiesSection(d: MoneyData) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HoldingMovesSection(d: MoneyData) {
-    val moves = remember(d) { Insights.holdingMoves(d) }
-    if (moves.isEmpty()) return
-    val prevDate = moves.firstNotNullOfOrNull { it.prevDate }
-    val monthDate = moves.firstNotNullOfOrNull { it.monthDate }
+    val groups = remember(d) { Insights.securityGroups(d) }
+    if (groups.isEmpty()) return
+    val prevDate = groups.flatMap { it.items }.firstNotNullOfOrNull { it.prevDate }
+    val monthDate = groups.flatMap { it.items }.firstNotNullOfOrNull { it.monthDate }
     var sort by remember { mutableIntStateOf(0) }
-    Section("銘柄ごとの評価", subtitle = "値動きは評価損益の差（買い増し・売却の分は入らない）",
-        action = { Chips(sort, listOf(0 to "評価額", 1 to "損益率", 2 to "値動き")) { sort = it } }) {
+    var open by remember { mutableStateOf<String?>(null) }
+    Section("銘柄ごとの評価", subtitle = "同じ銘柄は口座をまたいでまとめます（年金の商品も含む）。押すと口座ごとの内訳と、持ち続けるかの目安",
+        action = { Chips(sort, listOf(0 to "評価額", 1 to "損益率", 2 to "目安")) { sort = it } }) {
         Column {
             val list = when (sort) {
-                1 -> moves.sortedByDescending { it.rate ?: Double.NEGATIVE_INFINITY }
-                2 -> moves.sortedByDescending { kotlin.math.abs(it.prevMove ?: it.h.dayChange ?: 0L) }
-                else -> moves
+                1 -> groups.sortedByDescending { it.rate ?: Double.NEGATIVE_INFINITY }
+                2 -> groups.sortedWith(compareByDescending<Insights.SecurityGroup> { it.risk.level }.thenByDescending { it.value })
+                else -> groups
             }
-            val maxV = moves.maxOf { it.h.value }.coerceAtLeast(1)
-            list.forEach { m ->
-                val h = m.h
-                Column(Modifier.padding(vertical = 8.dp)) {
+            val counts = groups.groupingBy { it.risk.level }.eachCount()
+            Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 1, 2).forEach { l ->
+                    Kpi(listOf("続けやすい", "確かめたい", "見直し候補")[l], "${counts[l] ?: 0}銘柄", modifier = Modifier.weight(1f), accent = riskColor(l))
+                }
+            }
+            val maxV = groups.maxOf { it.value }.coerceAtLeast(1)
+            list.forEach { g ->
+                val id = g.kind + "|" + g.name
+                val isOpen = open == id
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(if (isOpen) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                    .clickable { open = if (isOpen) null else id }.padding(horizontal = 6.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(kindColor(h.kind), 10)
+                        Dot(kindColor(g.kind), 10)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(h.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                            Note(h.institution)
+                            Text(g.name, style = MaterialTheme.typography.bodyMedium, maxLines = if (isOpen) 3 else 1)
+                            Note("${g.style.label}・値動き${g.style.swing}・" + (if (g.items.size > 1) "${g.items.size}口座" else g.items.first().h.institution))
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(Yen.yen(h.value), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            h.profit?.let { p ->
-                                Text(Yen.signed(p) + (m.rate?.let { "（${signedPct(it)}）" } ?: ""),
+                            Text(Yen.yen(g.value), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            g.profit?.let { p ->
+                                Text(Yen.signed(p) + (g.rate?.let { "（${signedPct(it)}）" } ?: ""),
                                     style = MaterialTheme.typography.labelSmall, color = if (p >= 0) Good else Bad)
                             }
                         }
                     }
-                    Meter(h.value.toFloat() / maxV, kindColor(h.kind), Modifier.padding(start = 20.dp, top = 4.dp), height = 4)
+                    Meter(g.value.toFloat() / maxV, kindColor(g.kind), Modifier.padding(start = 20.dp, top = 4.dp), height = 4)
                     val chips = listOfNotNull(
-                        h.dayChange?.let { "前日比" to it },
-                        m.prevMove?.let { "前回（${m.prevDate?.drop(5)?.replace('-', '/')}）から" to it },
-                        m.monthMove?.let { "1か月前から" to it },
+                        g.dayChange?.let { "前日比" to it },
+                        g.prevMove?.takeIf { it != 0L }?.let { "前回（${prevDate?.drop(5)?.replace('-', '/')}）から" to it },
+                        g.monthMove?.takeIf { it != 0L }?.let { "1か月前から" to it },
                     )
-                    if (chips.isNotEmpty()) FlowRow(Modifier.padding(start = 20.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    FlowRow(Modifier.padding(start = 20.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Badge(g.risk.label, riskColor(g.risk.level))
+                        Badge("資産の${Insights.pct(g.share)}", MaterialTheme.colorScheme.onSurfaceVariant)
                         chips.forEach { (k, v) -> Badge("$k ${Yen.signed(v)}", if (v >= 0) Good else Bad) }
+                    }
+                    if (isOpen) {
+                        Column(Modifier.padding(start = 20.dp, top = 8.dp)) {
+                            g.risk.reasons.forEach { r ->
+                                Row(Modifier.padding(vertical = 2.dp)) {
+                                    Text("・", style = MaterialTheme.typography.bodySmall)
+                                    Text(r, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            if (g.items.size > 1 || g.items.first().h.institution.isNotBlank()) {
+                                Text("口座ごと", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                g.items.forEach { m ->
+                                    val h = m.h
+                                    LineRow(h.institution.ifBlank { "—" }, {
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(Yen.yen(h.value), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                            h.profit?.let { p ->
+                                                Text(Yen.signed(p) + (m.rate?.let { "（${signedPct(it)}）" } ?: ""),
+                                                    style = MaterialTheme.typography.labelSmall, color = if (p >= 0) Good else Bad)
+                                            }
+                                        }
+                                    })
+                                }
+                            }
+                        }
                     }
                 }
             }
-            if (prevDate == null && moves.none { it.h.dayChange != null }) {
-                Note("値動きは、マネーフォワードから同期した日ごとの保有資産を比べて出します。同期を2回以上すると表示されます", Modifier.padding(top = 6.dp))
+            Note(Insights.RISK_KINDS_NOTE + "。銘柄の型は名前から見分けています", Modifier.padding(top = 8.dp))
+            if (prevDate == null && groups.none { it.dayChange != null }) {
+                Note("値動きは、マネーフォワードから同期した日ごとの保有資産を比べて出します。同期を2回以上すると表示されます", Modifier.padding(top = 4.dp))
             } else if (monthDate == null) {
-                Note("1か月前との比較は、同期を1か月続けると表示されます", Modifier.padding(top = 6.dp))
+                Note("1か月前との比較は、同期を1か月続けると表示されます", Modifier.padding(top = 4.dp))
             }
         }
     }
 }
+
+@Composable
+private fun riskColor(level: Int): Color = when (level) { 0 -> Good; 1 -> money.warn; else -> Bad }
 
 private fun signedPct(r: Double) = (if (r >= 0) "+" else "−") + "%.1f%%".format(kotlin.math.abs(r) * 100)
 
@@ -306,11 +347,11 @@ private fun AttributionSection(d: MoneyData) {
 
 /** 資産配分：今の比率と目標とのずれ、目標に戻すのに動かす額 */
 @Composable
-private fun AllocationSection(d: MoneyData, targets: Map<String, Int>, onEdit: () -> Unit) {
+private fun AllocationSection(d: MoneyData, targets: Map<String, Int>, isDefault: Boolean, onEdit: () -> Unit) {
     val rows = remember(d, targets) { Insights.allocation(d, targets) }
     if (rows.isEmpty()) return
     val hasTarget = targets.values.sum() > 0
-    Section("資産配分", subtitle = if (hasTarget) "今の比率と目標（点線）" else "目標の比率を決めると、ずれと動かす額を出します",
+    Section("資産配分", subtitle = if (hasTarget) "今の比率と目標（点線）" + (if (isDefault) "。目標は代表的な目安（設定で変えられます）" else "") else "目標の比率を決めると、ずれと動かす額を出します",
         action = { TextButton(onClick = onEdit) { Text(if (hasTarget) "目標を変える" else "目標を決める") } }) {
         Column {
             // 今の配分を1本の帯で
@@ -400,46 +441,6 @@ private fun ProjectionSection(d: MoneyData, today: LocalDate) {
             }
             Note("毎月の積立は直近1年の（収入−支出）の平均。資産全体が同じ利回りで増えると仮定した単純な試算で、税金・インフレ・取り崩しは考えていません",
                 Modifier.padding(top = 8.dp))
-        }
-    }
-}
-
-@Composable
-fun GroupsScreen(d: MoneyData) {
-    val names = remember(d) { d.groups.keys.sortedWith(compareBy<String> { it != "全体" }.thenByDescending { d.groups[it]?.lastOrNull()?.total ?: 0 }) }
-    var group by remember(d) { mutableStateOf(if ("資産運用 子供" in names) "資産運用 子供" else names.firstOrNull() ?: "") }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 24.dp)) {
-        Section("グループごとの資産", subtitle = "押すと下のグラフが切り替わります。口座が重なるので、足しても総資産にはなりません") {
-            Column {
-                names.forEach { g ->
-                    val pts = d.groups[g].orEmpty()
-                    val last = pts.lastOrNull()
-                    val ya = d.yearAgoMonthEnd(pts)
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(if (g == group) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                        .clickable { group = g }.padding(horizontal = 10.dp)) {
-                        LineRow(g, {
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(last?.let { Yen.yen(it.total) } ?: "—", fontWeight = FontWeight.SemiBold)
-                                if (last != null && ya != null) {
-                                    val c = last.total - ya.total
-                                    Text("1年 ${Yen.signed(c)}", style = MaterialTheme.typography.labelSmall, color = if (c >= 0) Good else Bad)
-                                }
-                            }
-                        }, sub = if (g == group) "表示中" else null)
-                    }
-                }
-            }
-        }
-        val pts = d.groups[group].orEmpty()
-        if (pts.isNotEmpty()) HistorySection("$group の資産推移", d, pts)
-        Section("$group に含まれる口座") {
-            Column {
-                if (group == "全体") Text("登録しているすべての口座")
-                d.members.filter { it.group == group }.forEach {
-                    Text("${it.institution} — ${it.subAccount}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
-                }
-            }
         }
     }
 }

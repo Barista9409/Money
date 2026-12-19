@@ -15,6 +15,7 @@ import java.net.URL
  * moneyforward/<取得日>/ のフォルダを重ね、同じファイルは新しい取得日のものを使う。
  * corrections/transfers.csv があれば、そこに挙がった明細を振替として扱う。
  * corrections/manual.csv（アプリで手で直した判定）は、そのあとに当てる。
+ * app/groups.csv（アプリで決めたグループ）も受け取る。
  * 受け取ったファイルは端末の中（アプリ専用の領域）に控え、通信できないときもそれを表示する。
  * 中身は Git の sha で決まるので、変わっていないファイルは二度取りに行かない。
  */
@@ -49,7 +50,7 @@ class DataSource(private val context: Context) {
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
-        for (p in listOf(CORRECTIONS, FAMILY, MANUAL)) all[p]?.let { files[p] = it }
+        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, Groups.FILE)) all[p]?.let { files[p] = it }
         // 取得日ごとの保有資産（値動きを見るため。小さいので全部受け取る）
         files.putAll(holdingSnapshots(all))
         var fetched = 0
@@ -107,6 +108,7 @@ class DataSource(private val context: Context) {
             holdingHistory = files.keys.filter { it.startsWith(HOLDINGS_HISTORY) }.sorted().map { p ->
                 p.removePrefix(HOLDINGS_HISTORY).removeSuffix(".csv") to MoneyData.parseHoldings(read(files.getValue(p)))
             },
+            appGroups = text(Groups.FILE)?.let(Groups::parse),
         )
     }
 

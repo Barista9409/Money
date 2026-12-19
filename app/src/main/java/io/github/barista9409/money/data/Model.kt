@@ -59,6 +59,10 @@ data class MoneyData(
     val budgets: List<Budget>,
     /** 取得日ごとの保有資産（moneyforward/<取得日>/holdings.csv。古い順）。値動きを見るのに使う */
     val holdingHistory: List<Pair<String, List<Holding>>> = emptyList(),
+    /** アプリで決めたグループ（Money-data の app/groups.csv）。なければ null */
+    val appGroups: Map<String, List<String>>? = null,
+    /** グループで絞ったデータなら、そのグループの名前（全体なら null） */
+    val group: String? = null,
 ) {
     val latest: HistoryPoint? get() = history.lastOrNull()
     val totalDebt: Long get() = liabilities.sumOf { it.balance }

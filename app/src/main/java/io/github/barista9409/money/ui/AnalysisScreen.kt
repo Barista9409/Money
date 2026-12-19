@@ -306,6 +306,7 @@ private fun Budget(d: MoneyData) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
         MonthSwitcher(month, months) { month = it }
         if (rows.isEmpty()) { Text("予算のデータ（budgets.csv）がありません", Modifier.padding(16.dp)); return@Column }
+        if (d.group != null) Note("予算は家計全体のものです。ここではグループ「${d.group}」の口座の支出だけと比べています", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         val tb = rows.sumOf { it.budget }; val ta = rows.sumOf { it.actual }
         HeroCard("予算の残り", if (tb >= ta) Yen.yen(tb - ta) else "−" + Yen.yen(ta - tb)) {
             HeroNote("使った額 ${Yen.yen(ta)} ／ 予算 ${Yen.yen(tb)}")

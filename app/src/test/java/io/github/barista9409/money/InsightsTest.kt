@@ -224,4 +224,80 @@ class InsightsTest {
         val h = MoneyData.parseHoldings("ID,種類,名称,評価額,評価損益,保有金融機関,前日比\n1,投資信託,見本,100,10,見本証券,-3\n2,投資信託,見本2,50,,見本証券,\n")
         assertEquals(-3L, h[0].dayChange); assertNull(h[1].dayChange)
     }
+
+    @Test fun securityGroupsAndRisk() {
+        assertEquals(Insights.Style.INDEX, Insights.style("投資信託", "見本・全世界株式インデックス・ファンド"))
+        assertEquals(Insights.Style.BALANCE, Insights.style("投資信託", "見本 バランス(8資産均等型)"))
+        assertEquals(Insights.Style.BOND, Insights.style("年金", "見本DC新興国債・現地インデF"))
+        assertEquals(Insights.Style.EMERGING, Insights.style("年金", "見本インデックスエマ株DC"))
+        assertEquals(Insights.Style.GOLD, Insights.style("株式(現物)", "見本純金上場信託"))
+        assertEquals(Insights.Style.STOCK, Insights.style("株式(現物)", "見本工業"))
+        assertEquals(Insights.Style.ACTIVE, Insights.style("投資信託", "見本厳選投資ファンド"))
+        assertEquals(Insights.Style.LEVERAGE, Insights.style("投資信託", "見本ブル3倍"))
+        assertEquals(Insights.Style.CRYPTO, Insights.style("暗号資産", "ビットコイン"))
+
+        val holdings = listOf(
+            Holding("1", "投資信託", "見本 全世界株式インデックス", 300, 100, "見本証券 太郎"),
+            Holding("2", "投資信託", "見本 全世界株式インデックス", 200, 50, "見本証券 花子"),
+            Holding("3", "株式(現物)", "見本工業", 150, 50, "見本持株会"),
+            Holding("4", "預金・現金", "普通預金", 350, null, "見本銀行"),
+        )
+        val d = data(emptyList(), history = listOf(hp("2026-12-09", 1_000, 350, fund = 500, stock = 150)), holdings = holdings)
+        val g = Insights.securityGroups(d)
+        assertEquals(2, g.size)
+        val fund = g[0]
+        assertEquals(500L, fund.value); assertEquals(150L, fund.profit); assertEquals(2, fund.items.size)
+        assertEquals(150.0 / 350, fund.rate!!, 1e-9)
+        assertEquals(0, fund.risk.level)
+        val stock = g[1]
+        assertEquals(0.15, stock.share, 1e-9)
+        assertEquals(2, stock.risk.level)  // 個別株1社で資産の10%超
+        assertTrue(stock.risk.reasons.any { it.contains("持株会") })
+        assertEquals(1, Insights.risk(Insights.Style.STOCK, 0.06, 0.0).level)
+        assertEquals(0, Insights.risk(Insights.Style.STOCK, 0.02, 0.1).level)
+        assertEquals(1, Insights.risk(Insights.Style.ACTIVE, 0.05, 0.1).level)
+        assertEquals(2, Insights.risk(Insights.Style.LEVERAGE, 0.01, 0.1).level)
+        assertEquals(2, Insights.risk(Insights.Style.CRYPTO, 0.06, 0.1).level)
+        assertEquals(1, Insights.risk(Insights.Style.GOLD, 0.2, 0.1).level)
+    }
+
+    @Test fun groupsFilterAllTabs() {
+        val G = io.github.barista9409.money.data.Groups
+        val members = listOf(
+            io.github.barista9409.money.data.Member("見本G", "見本銀行 太郎", "普通"),
+            io.github.barista9409.money.data.Member("見本G", "確定拠出年金（太郎）", ""),
+            io.github.barista9409.money.data.Member("見本G", "見本持株WEB(説明) 見本証券 太郎", ""),
+        )
+        val accounts = listOf(Account("見本銀行 太郎", "銀行", 100, ""), Account("見本銀行 花子", "銀行", 200, ""),
+            Account("確定拠出年金(太郎)", "年金", 50, ""), Account("見本持株WEB", "証券", 30, ""))
+        val holdings = listOf(
+            Holding("1", "預金・現金", "普通", 100, null, "見本銀行 太郎"),
+            Holding("2", "預金・現金", "普通", 200, null, "見本銀行 花子"),
+            Holding("3", "年金", "見本DCファンド", 50, 5, "確定拠出年金"),
+        )
+        val tx = listOf(tx("2026/11/05", "見本スーパー", -10, account = "見本銀行 太郎"), tx("2026/11/06", "見本スーパー", -20, account = "見本銀行 花子"))
+        val d = MoneyData("2026-12-10", listOf(hp("2026-12-09", 350, 300)), mapOf("見本G" to listOf(hp("2026-10", 120, 100))), members,
+            tx, holdings, accounts, emptyList(), emptyList(),
+            holdingHistory = listOf("2026-11-30" to holdings, "2026-12-09" to holdings))
+        val gs = G.of(d)
+        assertEquals(listOf("見本銀行 太郎", "確定拠出年金(太郎)", "見本持株WEB"), gs["見本G"])
+        val v = G.apply(d, "見本G", gs.getValue("見本G").toSet())
+        assertEquals("見本G", v.group)
+        assertEquals(listOf("見本銀行 太郎"), v.transactions.map { it.account })
+        assertEquals(setOf("1", "3"), v.holdings.map { it.id }.toSet())
+        assertEquals(50L, v.holdings.single { it.id == "3" }.value)  // 年金の口座は太郎の分だけなので、全部入る
+        // マネーフォワードの推移（10月末）＋同期した日の保有資産（11月末・12/9）
+        assertEquals(listOf("2026-10", "2026-11-30", "2026-11", "2026-12-09"), v.history.map { it.date })
+        assertEquals(150L, v.latest!!.total)
+        // 口座を変えたら、マネーフォワードの推移は使わない
+        assertEquals(listOf("2026-11-30", "2026-11", "2026-12-09"), G.apply(d, "見本G", setOf("見本銀行 太郎")).history.map { it.date })
+        // 持ち主の付かない「確定拠出年金」は、口座の残高の比で分ける
+        val two = d.copy(accounts = accounts + Account("確定拠出年金(花子)", "年金", 150, ""))
+        val h3 = G.holdingsOf(two, setOf("確定拠出年金(太郎)")).single()
+        assertEquals(13L, h3.value); assertEquals(1L, h3.profit)
+        // 書いて読むと同じ
+        val text = G.write(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")))
+        assertEquals(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")), G.parse(text))
+        assertNull(Insights.allowance(v, today))
+    }
 }

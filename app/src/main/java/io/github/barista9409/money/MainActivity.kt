@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.ui.AnalysisScreen
 import io.github.barista9409.money.ui.AssetsScreen
+import io.github.barista9409.money.ui.GroupPicker
 import io.github.barista9409.money.ui.HomeScreen
 import io.github.barista9409.money.ui.MainViewModel
 import io.github.barista9409.money.ui.MoneyTheme
@@ -103,6 +104,7 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
     var anMonth by remember { mutableStateOf<String?>(null) }
     var anCat by remember { mutableStateOf<String?>(null) }
     var openSettings by remember { mutableStateOf(false) }
+    var openGroups by remember { mutableStateOf(0) }
     val snack = remember { SnackbarHostState() }
     val ctx = LocalContext.current
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
@@ -124,7 +126,9 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                         fontWeight = FontWeight.Bold)
                 },
                 actions = {
-                    if (vm.syncing || vm.mfSyncing || vm.correcting) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
+                    if (vm.data != null && vm.groups.isNotEmpty())
+                        GroupPicker(vm.group, vm.groups.keys.toList(), vm::selectGroup, onEdit = { go(Tab.More); openSettings = false; openGroups++ })
+                    if (vm.syncing || vm.mfSyncing || vm.correcting || vm.savingGroups) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
                     else IconButton(onClick = { vm.sync() }) { Icon(Icons.Default.Refresh, "更新") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -151,9 +155,9 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
         containerColor = MaterialTheme.colorScheme.surface,
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            val d = vm.data
+            val d = vm.view
             if (tab == Tab.More) {
-                MoreScreen(vm, openSettings, onScreenshots)
+                androidx.compose.runtime.key(openGroups) { MoreScreen(vm, openSettings, onScreenshots) }
             } else if (d == null) {
                 Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (vm.syncing) { CircularProgressIndicator(); Text("データを受け取っています…") }
@@ -173,7 +177,7 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                     onOpenSettings = { go(Tab.More); openSettings = true })
                 Tab.Tx -> TxScreen(d, txAccount, { txAccount = it }, vm.correcting, vm::setTransfer)
                 Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
-                Tab.Assets -> AssetsScreen(d, vm.targets, { go(Tab.Tx); txAccount = it }, { go(Tab.More); openSettings = true })
+                Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.Tx); txAccount = it }, { go(Tab.More); openSettings = true })
                 Tab.More -> {}
             }
         }
