@@ -73,5 +73,17 @@ class Settings(context: Context) {
         get() = p.getBoolean("block_screenshots", false)
         set(v) = p.edit { putBoolean("block_screenshots", v) }
 
+    /** マネーフォワードから最後に同期した日時と、その結果の説明 */
+    var lastMfSync: Long
+        get() = p.getLong("last_mf_sync", 0)
+        set(v) = p.edit { putLong("last_mf_sync", v) }
+    var lastMfResult: String
+        get() = p.getString("last_mf_result", "").orEmpty()
+        set(v) = p.edit { putString("last_mf_result", v) }
+    /** 1日1回、自動でマネーフォワードから同期する */
+    var mfAutoSync: Boolean
+        get() = p.getBoolean("mf_auto_sync", true)
+        set(v) = p.edit { putBoolean("mf_auto_sync", v) }
+
     private companion object { const val KEY_ALIAS = "money-token" }
 }

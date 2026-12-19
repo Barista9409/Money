@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.barista9409.money.sync.MfClient
+import io.github.barista9409.money.sync.MfSyncWorker
 import io.github.barista9409.money.update.UpdateInfo
 import io.github.barista9409.money.update.UpdateWorker
 import io.github.barista9409.money.update.Updater
@@ -55,6 +57,9 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
     var wifiOnly by remember { mutableStateOf(s.updateWifiOnly) }
     var noShots by remember { mutableStateOf(s.blockScreenshots) }
     val fmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.JAPAN) }
+    var mfLogin by remember { mutableStateOf(false) }
+    var mfAuto by remember { mutableStateOf(s.mfAutoSync) }
+    var mfState by remember { mutableStateOf<String?>(null) }
 
     fun install(info: UpdateInfo) {
         if (!updater.canInstall()) {
@@ -73,7 +78,7 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
         Section("データの読み込み元（GitHub）") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "非公開リポジトリのデータを読むだけで、口座とはつながりません。鍵は端末の中に暗号化して保存し、ほかには送りません。",
+                    "非公開リポジトリのデータを読みます（マネーフォワードから同期したときは書き込みます）。鍵は端末の中に暗号化して保存し、ほかには送りません。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(repo, { repo = it }, Modifier.fillMaxWidth(), label = { Text("リポジトリ（owner/name）") }, singleLine = true)
@@ -94,13 +99,43 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
                 )
                 Text(
                     "鍵の作り方：GitHub の Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token。" +
-                        "Repository access で ${s.dataRepo} だけを選び、Permissions の Contents を「Read-only」にします。",
+                        "Repository access で ${s.dataRepo} だけを選び、Permissions の Contents を「Read and write」にします（マネーフォワードから同期しないなら「Read-only」で足ります）。",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TextButton(onClick = {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
                 }) { Text("GitHub で鍵を作る") }
                 TextButton(onClick = { confirmForget = true }) { Text("鍵と端末の中のデータを消す") }
+            }
+        }
+
+        Section("マネーフォワードから同期") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "マネーフォワード（有料プラン）に一括更新を頼み、入出金・資産推移・保有資産・負債・口座の残高を読んで Money-data に書き込みます。" +
+                        "ログインはこのアプリの中で一度だけ行い、パスワードは保存しません（ログイン状態だけを端末に残します）。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { mfLogin = true }) { Text("ログイン") }
+                    Button(onClick = { vm.mfSync() }, enabled = vm.hasToken && !vm.mfSyncing) { Text("今すぐ同期") }
+                    TextButton(onClick = { MfClient.logout(); mfState = "ログアウトしました" }) { Text("ログアウト") }
+                }
+                if (vm.mfSyncing) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    vm.mfProgress?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                }
+                mfState?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                Text(
+                    "最後に同期した日時：" + (if (s.lastMfSync > 0) fmt.format(Date(s.lastMfSync)) else "まだ") +
+                        (s.lastMfResult.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                ToggleRow("1日1回自動で同期する", mfAuto) { mfAuto = it; s.mfAutoSync = it; MfSyncWorker.schedule(ctx) }
+                Text(
+                    "書き込みには、GitHub の鍵の Permissions で Contents を「Read and write」にしておく必要があります。",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -136,6 +171,8 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
             ToggleRow("スクリーンショットを禁止する", noShots) { noShots = it; s.blockScreenshots = it; onScreenshotsChanged() }
         }
     }
+
+    if (mfLogin) MfLoginDialog { ok -> mfLogin = false; if (ok) mfState = "ログインしました" }
 
     if (confirmForget) AlertDialog(
         onDismissRequest = { confirmForget = false },

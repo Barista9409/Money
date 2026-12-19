@@ -11,7 +11,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Money-data（非公開リポジトリ）から CSV を読む。読むだけで、書き込みはしない。
+ * Money-data（非公開リポジトリ）から CSV を読む（書き込みは sync/MoneyDataWriter が行う）。
+ * moneyforward/<取得日>/ のフォルダを重ね、同じファイルは新しい取得日のものを使う。
  * corrections/transfers.csv があれば、そこに挙がった明細を振替として扱う。
  * 受け取ったファイルは端末の中（アプリ専用の領域）に控え、通信できないときもそれを表示する。
  * 中身は Git の sha で決まるので、変わっていないファイルは二度取りに行かない。
@@ -45,10 +46,9 @@ class DataSource(private val context: Context) {
             if (e.optString("type") == "blob") all[e.getString("path")] = e.getString("sha")
         }
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
-        val prefix = "moneyforward/$snapshot/"
-        val files = all.filterKeys { it.startsWith(prefix) && it.endsWith(".csv") }.mapKeys { it.key.removePrefix(prefix) }.toMutableMap()
+        val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
-        all[CORRECTIONS]?.let { files[CORRECTIONS] = it }
+        for (p in listOf(CORRECTIONS, FAMILY)) all[p]?.let { files[p] = it }
         var fetched = 0
         for ((_, sha) in files) {
             val f = File(blobs, sha)
@@ -66,6 +66,14 @@ class DataSource(private val context: Context) {
         data to fetched
     }
 
+    /** 控えにあるファイル（取得日フォルダからの相対パス → 中身）。同期で書き足すときの元にする */
+    fun cachedText(path: String): String? {
+        val sha = readIndex()?.second?.get(path) ?: return null
+        return File(blobs, sha).takeIf { it.isFile }?.readText()
+    }
+
+    fun cachedPaths(): Set<String> = readIndex()?.second?.keys.orEmpty()
+
     fun clear() {
         dir.deleteRecursively(); dir.mkdirs(); blobs.mkdirs()
         settings.lastSync = 0
@@ -79,6 +87,7 @@ class DataSource(private val context: Context) {
         }
         val tx = files.keys.filter { it.startsWith("transactions/") }.sorted()
             .flatMap { MoneyData.parseTransactions(read(files.getValue(it))) }
+            .let { Transfers.classify(it, Transfers.familyPattern(text(FAMILY))) }
             .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
             .sortedWith(compareByDescending<Tx> { it.date }.thenBy { it.id })
         return MoneyData(
@@ -144,7 +153,25 @@ class DataSource(private val context: Context) {
 
     companion object {
         const val CORRECTIONS = "corrections/transfers.csv"
+        const val FAMILY = "corrections/family_names.txt"
         private val SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/asset_history\\.csv$")
+
+        private val IN_SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/(.+\\.csv)$")
+
+        /**
+         * 取得日ごとのフォルダを重ねる。同じファイルは新しい取得日のものを使う。
+         * 同期では変わったファイルだけを新しい日付のフォルダに書くので、こうして全体を組み立てる
+         */
+        fun overlay(all: Map<String, String>): Map<String, String> {
+            val best = HashMap<String, Pair<String, String>>()  // 相対パス → (取得日, sha)
+            for ((p, sha) in all) {
+                val m = IN_SNAPSHOT.find(p) ?: continue
+                val (day, rel) = m.destructured
+                val cur = best[rel]
+                if (cur == null || day > cur.first) best[rel] = day to sha
+            }
+            return best.mapValues { it.value.second }
+        }
 
         /** いちばん新しい取得日のフォルダ名 */
         fun latestSnapshot(paths: Collection<String>): String? =

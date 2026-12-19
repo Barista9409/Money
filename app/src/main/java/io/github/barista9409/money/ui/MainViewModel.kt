@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.barista9409.money.Settings
 import io.github.barista9409.money.data.DataSource
 import io.github.barista9409.money.data.MoneyData
+import io.github.barista9409.money.sync.MfSync
 import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -25,6 +26,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             data = source.loadCached()
             // 前回から6時間以上たっていれば、開いたときに受け取り直す
             if (hasToken && System.currentTimeMillis() - settings.lastSync > 6 * 3600_000L) sync(quiet = true)
+        }
+    }
+
+    var mfSyncing by mutableStateOf(false); private set
+    var mfProgress by mutableStateOf<String?>(null); private set
+
+    /** マネーフォワードから同期して、Money-data に書き込み、読み込み直す */
+    fun mfSync() {
+        if (mfSyncing) return
+        mfSyncing = true
+        viewModelScope.launch {
+            try {
+                message = "同期しました：" + MfSync.run(getApplication()) { mfProgress = it }
+                data = source.loadCached()
+            } catch (e: Exception) {
+                message = e.message ?: e.toString()
+                settings.lastMfResult = "失敗：${e.message}"
+            } finally { mfSyncing = false; mfProgress = null }
         }
     }
 

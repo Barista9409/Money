@@ -34,4 +34,10 @@ object Csv {
         val head = rows[0]
         return rows.drop(1).map { r -> head.indices.associate { head[it] to r.getOrElse(it) { "" } } }
     }
+
+    /** 1つのセルを CSV 用に書く（カンマ・引用符・改行を含むときだけ引用符で囲む） */
+    fun cell(s: String): String =
+        if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+
+    fun write(rows: List<List<String>>): String = rows.joinToString("") { r -> r.joinToString(",") { cell(it) } + "\n" }
 }

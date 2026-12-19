@@ -1,0 +1,95 @@
+package io.github.barista9409.money
+
+import io.github.barista9409.money.data.Csv
+import io.github.barista9409.money.data.MoneyData
+import io.github.barista9409.money.data.Transfers
+import io.github.barista9409.money.sync.MfParse
+import io.github.barista9409.money.sync.MfSync
+import org.jsoup.Jsoup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.YearMonth
+
+/** マネーフォワードからの同期と、振替の判定（見本のデータで確かめる） */
+class SyncTest {
+    private val historyHtml = """
+        <table><tr><th>日付</th><th>合計</th><th>預金・現金・暗号資産</th><th>株式（現物）</th><th>投資信託</th><th>年金</th><th>ポイント</th></tr>
+        <tr><td>2026/12/15</td><td>1,000円</td><td>500円</td><td>100円</td><td>200円</td><td>150円</td><td>50円</td></tr>
+        <tr><td>2026/12/14</td><td>990円</td><td>500円</td><td>90円</td><td>200円</td><td>150円</td><td>50円</td></tr></table>
+    """.trimIndent()
+
+    private val portfolioHtml = """
+        <section><h1 class="heading-normal">預金・現金・暗号資産</h1>
+        <table><tr><th>種類・名称</th><th>残高</th><th>保有金融機関</th></tr>
+        <tr><td>普通預金</td><td>500円</td><td>見本銀行</td></tr></table></section>
+        <section><h1>投資信託</h1>
+        <table><tr><th>銘柄名</th><th>保有数</th><th>評価額</th><th>前日比</th><th>評価損益</th><th>評価損益率</th><th>保有金融機関</th></tr>
+        <tr><td>見本ファンド</td><td>1,000</td><td>200円</td><td>1円</td><td>-20円</td><td>-9%</td><td>見本証券</td></tr></table></section>
+    """.trimIndent()
+
+    @Test fun parsesHistoryAndPortfolio() {
+        val days = MfParse.history(Jsoup.parse(historyHtml))
+        assertEquals(listOf("2026-12-14", "2026-12-15"), days.map { it.date })
+        assertEquals(1000L, days.last().total)
+        assertEquals(500L, days.last().parts["預金・現金"])
+        assertEquals(0L, days.last().parts["暗号資産"])
+        val h = MfParse.portfolio(Jsoup.parse(portfolioHtml))
+        assertEquals(listOf("預金・現金", "投資信託"), h.map { it.kind })
+        assertEquals(200L, h[1].value); assertEquals(-20L, h[1].profit); assertEquals("見本証券", h[1].institution)
+    }
+
+    @Test fun findsAggregationButton() {
+        val doc = Jsoup.parse("""<meta name="csrf-token" content="tok"><form action="/aggregation_queue" method="post"><input type="submit" value="一括更新"></form>""", "https://example.jp/accounts")
+        assertEquals("https://example.jp/aggregation_queue", MfParse.aggregationUrl(doc))
+        assertEquals("tok", MfParse.csrfToken(doc))
+        assertNull(MfParse.aggregationUrl(Jsoup.parse("<p>なし</p>")))
+    }
+
+    @Test fun mergeReplacesFetchedMonthsAndAddsMonthEnd() {
+        val current = mapOf(
+            "transactions/2026.csv" to MfParse.TX_HEADER + "\n" +
+                "1,2026/12/01,古い明細,-100,見本銀行,食費,食料品,,0,old1\n" +
+                "1,2026/11/30,前の月,-50,見本銀行,食費,食料品,,0,keep1\n",
+            "asset_history.csv" to "\uFEFF日付,区分,合計,預金・現金,株式(現物),投資信託,暗号資産,年金,ポイント\n" +
+                "2026-10,月末,900,500,100,100,0,150,50\n2026-11-30,日次,950,500,100,150,0,150,50\n",
+            "accounts.csv" to "金融機関,種別,残高,登録日\n見本銀行,銀行,1,2020/01/01\n",
+        )
+        val f = MfSync.Fetched(
+            months = mapOf(YearMonth.of(2026, 12) to listOf(listOf("1", "2026/12/02", "新しい明細", "-200", "見本銀行", "食費", "食料品", "", "0", "new1"))),
+            days = MfParse.history(Jsoup.parse(historyHtml)),
+            holdings = emptyList(), liabilities = emptyList(), balances = mapOf("見本銀行" to 500L),
+        )
+        val out = MfSync.merge({ current[it] }, f)
+        val tx = MoneyData.parseTransactions(out.getValue("transactions/2026.csv")).map { it.id }
+        assertEquals(listOf("new1", "keep1"), tx)
+        val hist = MoneyData.parseHistory(out.getValue("asset_history.csv"))
+        assertTrue(hist.any { it.monthEnd && it.date == "2026-11" && it.total == 950L })
+        assertEquals("2026-12-15", hist.last().date)
+        assertEquals("500", Csv.records(out.getValue("accounts.csv")).single()["残高"])
+        assertFalse(out.containsKey("holdings.csv"))
+        assertEquals(listOf(YearMonth.of(2026, 11), YearMonth.of(2026, 12)), MfSync.monthsToFetch(YearMonth.of(2026, 12), YearMonth.of(2026, 12)))
+    }
+
+    @Test fun classifiesTransfers() {
+        val text = MfParse.TX_HEADER + "\n" + listOf(
+            "1,2026/11/01,振込 ミホン タロウ,100000,見本銀行B 太郎,未分類,未分類,,0,p1",
+            "1,2026/11/02,見本銀行B 普通預金 振込,-100000,見本銀行A 太郎,未分類,未分類,,0,p2",
+            "1,2026/11/05,見本スーパー,-5000,見本カード 太郎,食費,食料品,,0,c1",
+            "1,2026/11/27,ラクテンカ-ドサ-ビス,-20000,見本銀行A 太郎,現金・カード,カード引き落とし,,0,c2",
+            "1,2026/11/10,振込 タニン ハナコ,-30000,見本銀行A 太郎,未分類,未分類,,0,o1",
+            "1,2026/11/12,振込 タニン ハナコ,30000,見本銀行B 太郎,未分類,未分類,,0,o2",
+            "1,2026/11/15,楽天証券 入金,-50000,見本銀行A 太郎,未分類,未分類,,0,s1",
+        ).joinToString("\n")
+        val tx = MoneyData.parseTransactions(text).map { if (it.id == "c1") it.copy(account = "楽天カード 太郎") else it }
+        val out = Transfers.classify(tx, Transfers.familyPattern("# 家族\nミホン タロウ")).associateBy { it.id }
+        assertTrue(out.getValue("p1").transfer); assertTrue(out.getValue("p2").transfer)
+        assertTrue(out.getValue("c2").transfer)          // 登録済みカードの引き落とし
+        assertFalse(out.getValue("c1").transfer)         // カードでの買い物は支出のまま
+        assertFalse(out.getValue("o1").transfer)         // 他人への振込は支出のまま
+        assertTrue(out.getValue("s1").transfer)          // 証券口座へ
+        assertTrue(Transfers.familyPattern("ミホン タロウ")!!.containsMatchIn("振込 ミホンタロウ"))
+    }
+}
