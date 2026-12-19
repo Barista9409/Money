@@ -43,6 +43,27 @@ class SyncTest {
         assertEquals(200L, h[1].value); assertEquals(-20L, h[1].profit); assertEquals("見本証券", h[1].institution)
     }
 
+    @Test fun portfolioByBlockIdAndAccountLinks() {
+        // 見出しが h タグでなくても、区切りの id や表の class で種類が分かる
+        val html = """
+            <div class="heading-radius-box">保有資産</div>
+            <section id="portfolio_det_eq"><div class="heading">株</div>
+            <table class="table table-bordered table-eq"><thead><tr><th>銘柄コード</th><th>銘柄名</th><th>評価額</th><th>評価損益</th><th>保有金融機関</th></tr></thead>
+            <tbody><tr><td>0000</td><td>見本工業</td><td>1,000円</td><td>100円</td><td>見本証券</td></tr></tbody></table></section>
+            <section id="portfolio_det_pns"><table class="table"><tr><th>名称</th><th>現在価値</th><th>評価損益</th></tr>
+            <tr><td>見本DC</td><td>300円</td><td>-5円</td></tr></table></section>
+        """.trimIndent()
+        val h = MfParse.portfolio(Jsoup.parse(html))
+        assertEquals(listOf("株式(現物)", "年金"), h.map { it.kind })
+        val acc = MfParse.accountBalances(Jsoup.parse("""
+            <table id="account-table"><tr><th>金融機関</th><th>残高</th><th>最終取得日時</th></tr>
+            <tr><td><a href="/accounts/show/x">見本銀行 太郎</a> <a href="#">編集</a></td><td>1,234円</td><td>12/19 10:00</td></tr></table>
+        """.trimIndent()))
+        assertEquals(mapOf("見本銀行 太郎" to 1234L), acc)
+        assertEquals(1234L, MfSync.balanceOf(acc, "見本銀行　太郎"))
+        assertEquals(1234L, MfSync.balanceOf(mapOf("見本銀行 太郎(本人)" to 1234L), "見本銀行 太郎"))
+    }
+
     @Test fun findsAggregationButton() {
         val doc = Jsoup.parse("""<meta name="csrf-token" content="tok"><form action="/aggregation_queue" method="post"><input type="submit" value="一括更新"></form>""", "https://example.jp/accounts")
         assertEquals("https://example.jp/aggregation_queue", MfParse.aggregationUrl(doc))

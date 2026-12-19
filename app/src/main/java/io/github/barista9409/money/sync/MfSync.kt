@@ -73,7 +73,10 @@ object MfSync {
 
         val changed = merge(source::cachedText, fetched)
         val n = fetched.months.values.sumOf { it.size }
-        val summary = "入出金 ${months.size}か月分（${n}件）、資産推移 ${days.last().date} まで、保有資産 ${fetched.holdings.size}件"
+        val matched = source.cachedText("accounts.csv")?.let { Csv.parse(it).drop(1) }.orEmpty().count { r -> r.isNotEmpty() && balanceOf(fetched.balances, r[0]) != null }
+        val summary = "入出金 ${months.size}か月分（${n}件）、資産推移 ${days.last().date} まで、保有資産 ${fetched.holdings.size}件、口座の残高 ${matched}件" +
+            (if (fetched.holdings.isEmpty()) "（保有資産の画面が読めませんでした）" else "") +
+            (if (matched == 0) "（口座の画面が読めませんでした：${fetched.balances.size}件）" else "")
         if (changed.isNotEmpty()) {
             progress("Money-data に書き込んでいます")
             val dir = "moneyforward/$today/"
@@ -85,6 +88,17 @@ object MfSync {
         settings.lastMfSync = System.currentTimeMillis()
         settings.lastMfResult = summary
         summary
+    }
+
+    private fun norm(s: String) = io.github.barista9409.money.data.Text.normalize(s).replace(" ", "")
+
+    /** 口座の名前で残高を探す（全角・半角や空白の違い、後ろに付いた説明は気にしない） */
+    fun balanceOf(balances: Map<String, Long>, name: String): Long? {
+        balances[name]?.let { return it }
+        val k = norm(name)
+        if (k.isEmpty()) return null
+        balances.entries.firstOrNull { norm(it.key) == k }?.let { return it.value }
+        return balances.entries.filter { norm(it.key).startsWith(k) }.singleOrNull()?.value
     }
 
     /** 入出金の CSV（見出し付き）で、いちばん新しい月 */
@@ -151,7 +165,7 @@ object MfSync {
         // 口座：残高だけを新しくする（名前が一致する口座だけ。口座の追加・削除は今のファイルのまま）
         val acc = current("accounts.csv")?.let { Csv.parse(it) }.orEmpty()
         if (f.balances.isNotEmpty() && acc.isNotEmpty()) {
-            val body = acc.drop(1).map { r -> f.balances[r[0]]?.let { b -> r.toMutableList().also { it[2] = b.toString() } } ?: r }
+            val body = acc.drop(1).map { r -> balanceOf(f.balances, r[0])?.let { b -> r.toMutableList().also { it[2] = b.toString() } } ?: r }
             put("accounts.csv", Csv.write(listOf(acc[0]) + body))
         }
         return out

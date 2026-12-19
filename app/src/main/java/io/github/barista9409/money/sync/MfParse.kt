@@ -98,12 +98,27 @@ object MfParse {
         else -> null
     }
 
+    /**
+     * 表を囲む要素の id・class から種類を見分ける（マネーフォワードの保有資産の画面は
+     * portfolio_det_depo・_eq・_mf・_pns・_po などの区切りに分かれている）
+     */
+    private fun kindOfBlock(table: Element): String? {
+        val kinds = mapOf("depo" to "預金・現金", "eq" to "株式(現物)", "mf" to "投資信託", "pns" to "年金", "po" to "ポイント", "bd" to "債券")
+        table.classNames().firstNotNullOfOrNull { c -> kinds[c.removePrefix("table-").takeIf { c.startsWith("table-") }] }?.let { return it }
+        var e: Element? = table
+        while (e != null) {
+            Regex("portfolio_det_([a-z]+)").find(e.id())?.let { m -> kinds[m.groupValues[1]]?.let { return it } }
+            e = e.parent()
+        }
+        return null
+    }
+
     /** 保有資産（/bs/portfolio）。種類ごとの表から、名称・評価額・評価損益・金融機関 */
     fun portfolio(doc: Document): List<Holding> {
         val out = mutableListOf<Holding>()
         for (table in doc.select("table")) {
             val (head, rows) = headAndRows(table) ?: continue
-            val kind = kindOf(headingOf(table)) ?: continue
+            val kind = kindOf(headingOf(table)) ?: kindOfBlock(table) ?: continue
             val nameIdx = col(head, "銘柄名", "種類・名称", "名称")
             val valIdx = col(head, "評価額", "残高", "現在価値", "現在の価値")
             val instIdx = col(head, "保有金融機関", "金融機関")
@@ -150,10 +165,14 @@ object MfParse {
             val nIdx = col(head, "金融機関")
             val bIdx = col(head, "残高")
             if (nIdx < 0 || bIdx < 0) continue
-            for (r in rows) {
-                val n = r.getOrNull(nIdx)?.trim().orEmpty()
-                val b = r.getOrNull(bIdx)?.let(::yen) ?: continue
-                if (n.isNotBlank()) out[n] = b
+            for (tr in table.select("tr")) {
+                val tds = tr.select("> th, > td")
+                if (tds.size <= maxOf(nIdx, bIdx) || tr.select("> td").isEmpty()) continue
+                // 名前の欄には「編集」などの文字も入るので、最初のリンクの文字を名前にする
+                val cell = tds[nIdx]
+                val n = (cell.selectFirst("a")?.text() ?: cell.text()).trim()
+                val b = yen(tds[bIdx].text()) ?: continue
+                if (n.isNotBlank() && !n.startsWith("合計")) out[n] = b
             }
         }
         return out
