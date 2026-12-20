@@ -122,8 +122,6 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
             }
         }
 
-        SavingsSection(d)
-
         Section("負債 ${Yen.yen(d.totalDebt)}") {
             Column {
                 d.liabilities.filter { it.balance != 0L }.forEach { l ->
@@ -176,11 +174,12 @@ private fun SecuritiesTab(d: MoneyData) {
     }
 }
 
-/** 計画：資産配分の目標・ローン完済・将来の見込み */
+/** 計画：積立状況・資産配分の目標・ローン完済・将来の見込み */
 @Composable
 private fun PlanTab(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onEditTargets: () -> Unit) {
     val today = remember { LocalDate.now() }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SavingsSection(d)
         AllocationSection(d, targets, targetsDefault, onEditTargets)
         LoanSection(d, today)
         ProjectionSection(d, today)
@@ -480,7 +479,7 @@ private fun SavingsSection(d: MoneyData) {
     var month by remember(d) { mutableStateOf(recent.last().month) }
     val sel = all.firstOrNull { it.month == month } ?: recent.last()
     val dests = recent.flatMap { m -> m.byDest.map { it.first } }.distinct()
-    Section("毎月の積立", subtitle = "銀行・カードから証券口座・iDeCo などへの積立（直近12か月）") {
+    Section("積立状況", subtitle = "銀行・カードから証券口座・iDeCo などへの毎月の積立（直近12か月）") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StackedBars(
                 labels = recent.map { it.month.takeLast(2).trimStart('0') + "月" },

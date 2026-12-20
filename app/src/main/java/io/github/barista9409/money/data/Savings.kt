@@ -20,7 +20,8 @@ object Savings {
     fun items(tx: List<Tx>, rules: List<Rule>): List<Item> {
         if (rules.isEmpty()) return emptyList()
         return tx.mapNotNull { t ->
-            if (t.amount >= 0 || !t.counted) return@mapNotNull null
+            // 積立は振替なので、マネーフォワードでは計算対象外になっている。計算対象かどうかは見ない
+            if (t.amount >= 0) return@mapNotNull null
             val r = rules.firstOrNull { it.pattern.containsMatchIn(t.content) } ?: return@mapNotNull null
             Item(t.month, r.dest, t.account, -t.amount)
         }
