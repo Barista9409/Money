@@ -68,7 +68,12 @@ data class MoneyData(
     val appGroups: Map<String, List<String>>? = null,
     /** グループで絞ったデータなら、そのグループの名前（全体なら null） */
     val group: String? = null,
+    /** 積立の決まり（Money-data の corrections/savings.csv） */
+    val savingsRules: List<Savings.Rule> = emptyList(),
 ) {
+    /** 毎月の積立（古い順） */
+    val savingsMonthly: List<Savings.Month> by lazy { Savings.monthly(Savings.items(transactions, savingsRules)) }
+
     val latest: HistoryPoint? get() = history.lastOrNull()
     val totalDebt: Long get() = liabilities.sumOf { it.balance }
     val netWorth: Long get() = (latest?.total ?: 0) - totalDebt
