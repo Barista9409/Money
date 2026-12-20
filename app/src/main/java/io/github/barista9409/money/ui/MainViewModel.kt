@@ -30,8 +30,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             data = source.loadCached()
-            // 前回から6時間以上たっていれば、開いたときに受け取り直す
-            if (hasToken && System.currentTimeMillis() - settings.lastSync > 6 * 3600_000L) sync(quiet = true)
+            // 前回から10分以上たっていれば、開いたときに受け取り直す（変わったファイルだけ受け取るので軽い）
+            if (hasToken && System.currentTimeMillis() - settings.lastSync > 10 * 60_000L) sync(quiet = true)
         }
     }
 
