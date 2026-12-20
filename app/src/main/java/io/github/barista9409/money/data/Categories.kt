@@ -49,7 +49,8 @@ object Categories {
         val votes = HashMap<String, HashMap<Pair<String, String>, Int>>()
         for (t in ruled) {
             if (t.transfer || t.amount >= 0 || unsorted(t) || t.big == "収入") continue
-            val k = merchant(t.content).ifEmpty { continue }
+            val k = merchant(t.content)
+            if (k.isEmpty()) continue
             val m = votes.getOrPut(k) { HashMap() }
             m[t.big to t.mid] = (m[t.big to t.mid] ?: 0) + 1
         }
