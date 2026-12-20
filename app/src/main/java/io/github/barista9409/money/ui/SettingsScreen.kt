@@ -170,6 +170,8 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
                         try {
                             pending = updater.check()
                             updateMsg = if (pending == null) "最新の版です" else null
+                            // 新しい版があれば、そのまま受け取って入れる
+                            pending?.let { install(it) }
                         } catch (e: Exception) { updateMsg = e.message } finally { checking = false }
                     }
                 }, enabled = !checking) { Text(if (checking) "確認中…" else "今すぐ確認") }
