@@ -13,7 +13,8 @@ import java.time.temporal.ChronoUnit
 object Transfers {
     private val INVEST = Regex("楽天証券|マネツクス|マネックス|SBIシヨウケン|SBI証券|トウシンツミタテ|NOMURA|ノムラシヨウケン|コインチエツク|ビツトフライ ?ヤ|bitFlyer|XMTRADING|XM TRADING|野村證券|トレイダ-ズ証券|IG証券|証拠金|委託保証金", RegexOption.IGNORE_CASE)
     private val SELF_MOVE = Regex("定額自動入金|ジドウニユウキン|SMBC\\(ミツイスミトモギ|SMBC\\(ソニ-ギンコウ|カ-ド入金 イオン銀行")
-    private val CHARGE = Regex("KYASH|チャージ|PayPay銀行チャージ", RegexOption.IGNORE_CASE)
+    // 「カ)キヤツシユ」は Kyash（プリペイド）への入金
+    private val CHARGE = Regex("KYASH|キヤツシユ|キャッシュ|チャージ|PayPay銀行チャージ", RegexOption.IGNORE_CASE)
     private val TRANSFER_WORDS = Regex("振込|振替|フリコミ|ジドウキ|ATM|CD |普通預金|チャージ|入金|出金|IB振込|カ-ド|クレジツト|KYASH", RegexOption.IGNORE_CASE)
     private val NAMED = Regex("(?:振込|フリコミ\\d*)\\s*(.+)")
     private val SMBC_CARD = Regex("ミツイスミトモカ-?ド|ミツイスミトモカード|SMBCカ-ド")
