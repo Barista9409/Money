@@ -50,7 +50,7 @@ class DataSource(private val context: Context) {
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
-        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, Groups.FILE, MoneyData.MANUAL_LIABILITIES)) all[p]?.let { files[p] = it }
+        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, CATEGORIES, Groups.FILE, MoneyData.MANUAL_LIABILITIES)) all[p]?.let { files[p] = it }
         // 取得日ごとの保有資産（値動きを見るため。小さいので全部受け取る）
         files.putAll(holdingSnapshots(all))
         var fetched = 0
@@ -94,6 +94,7 @@ class DataSource(private val context: Context) {
             .let { Transfers.classify(it, Transfers.familyPattern(text(FAMILY))) }
             .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
             .let { MoneyData.applyCorrections(it, text(MANUAL)) }
+            .let { Categories.apply(it, Categories.parseRules(text(CATEGORIES))) }
             .sortedWith(compareByDescending<Tx> { it.date }.thenBy { it.id })
         return MoneyData(
             snapshot = snapshot,
@@ -167,6 +168,8 @@ class DataSource(private val context: Context) {
         const val FAMILY = "corrections/family_names.txt"
         /** アプリで手で直した振替の判定（tools/classify_transfers.py が作り直しても消えないよう、別のファイルにする） */
         const val MANUAL = "corrections/manual.csv"
+        /** マネーフォワードの分類を直す決まり（内容の正規表現 → 大項目・中項目） */
+        const val CATEGORIES = "corrections/categories.csv"
         private val SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/asset_history\\.csv$")
 
         private val IN_SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/(.+\\.csv)$")

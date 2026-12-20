@@ -1,5 +1,6 @@
 package io.github.barista9409.money
 
+import io.github.barista9409.money.data.Categories
 import io.github.barista9409.money.data.Csv
 import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Transfers
@@ -127,5 +128,29 @@ class SyncTest {
         assertTrue(out.getValue("y2").transfer)          // CSV を読み込んだ PayPayカードの引き落とし
         assertFalse(out.getValue("y3").transfer)         // カード側の明細がない月は、引き落としを支出として数える
         assertTrue(Transfers.familyPattern("ミホン タロウ")!!.containsMatchIn("振込 ミホンタロウ"))
+    }
+
+    @Test fun fixesCategories() {
+        val text = MfParse.TX_HEADER + "\n" + listOf(
+            "1,2026/11/01,購入 見本シヨクドウ,-500,見本カード,現金・カード,電子マネー,,0,a1",
+            "1,2026/11/02,VISAデビット MIHONMART,-800,見本銀行,現金・カード,カード引き落とし,,0,a2",
+            "1,2026/11/03,MIHONMART,-900,見本カード,食費,食料品,,0,a3",
+            "1,2026/11/04,見本ネット,-300,見本カード,通信費,情報サービス,,0,a4",
+            "1,2026/11/05,ATM 見本,5000,見本銀行,未分類,未分類,,0,a5",
+        ).joinToString("\n")
+        val rules = Categories.parseRules("""
+            パターン,入出金,大項目,中項目,対象
+            # 説明の行,,,,
+            シヨクドウ,出金,食費,外食,すべて
+            ATM,,現金・カード,ATM引き出し,
+            見本ネット,出金,日用品,日用品,
+        """.trimIndent())
+        val out = Categories.apply(MoneyData.parseTransactions(text), rules).associateBy { it.id }
+        assertEquals("外食", out.getValue("a1").mid)                 // 決まりで直す
+        assertEquals("食料品", out.getValue("a2").mid)               // 同じお店のほかの明細にそろえる
+        assertEquals("情報サービス", out.getValue("a4").mid)          // 分類済みは「すべて」のときだけ直す
+        assertEquals("現金・カード", out.getValue("a5").big)          // 現金の預け入れは収入にしない
+        assertFalse(out.getValue("a5").isIncome)
+        assertEquals(Categories.merchant("VISAデビット A MIHONMART"), Categories.merchant("MIHONMART"))
     }
 }

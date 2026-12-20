@@ -6,6 +6,6 @@
   - ログインはアプリ内の画面で利用者が行う。ID・パスワードはアプリに保存しない（残すのはログイン状態のクッキーだけ）
   - マネーフォワードでは一括更新と読み取りだけを行い、設定や口座の変更はしない
   - 読み取った結果は Money-data の moneyforward/<取得日>/ に、変わったファイルだけ書き込む
-- 家族の名前など振替の判定に要る個人の情報は、Money-data の corrections/ に置く（コードに書かない）
+- 家族の名前・お店の分類の決まりなど、個人の情報を含む判定の材料は Money-data の corrections/ に置く（コードに書かない）
 - 署名鍵・Secrets・リリース手順・パッケージ名が変わったら、非公開の Keywords リポジトリの `apps/money/README.md`（値は SECRETS.md と secrets/money/）も同じ日に直す
 - 変更したら `./gradlew testDebugUnitTest assembleDebug` が通ることを確かめる（作業環境で通せないときは push して Build の結果を見る）
