@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.ui.AnalysisScreen
 import io.github.barista9409.money.ui.AssetsScreen
+import io.github.barista9409.money.ui.PlansEdit
 import io.github.barista9409.money.ui.GroupPicker
 import io.github.barista9409.money.ui.HomeScreen
 import io.github.barista9409.money.ui.MainViewModel
@@ -177,7 +178,8 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                     onOpenSettings = { go(Tab.More); openSettings = true })
                 Tab.Tx -> TxScreen(d, txAccount, { txAccount = it }, vm.correcting, vm::setTransfer)
                 Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
-                Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.Tx); txAccount = it }, { go(Tab.More); openSettings = true })
+                Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.Tx); txAccount = it }, { go(Tab.More); openSettings = true },
+                    PlansEdit(vm.data?.plans.orEmpty(), vm.savingGroups) { l, w -> vm.savePlans(l, w) })
                 Tab.More -> {}
             }
         }

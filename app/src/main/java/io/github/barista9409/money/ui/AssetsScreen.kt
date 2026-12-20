@@ -48,14 +48,15 @@ import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Yen
 
 @Composable
-fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onOpenAccount: (String) -> Unit, onEditTargets: () -> Unit) {
+fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onOpenAccount: (String) -> Unit, onEditTargets: () -> Unit,
+                 plans: PlansEdit? = null) {
     var view by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth()) {
         PillTabs(view, listOf("資産", "有価証券", "計画"), { view = it })
         when (view) {
             0 -> AssetsMain(d, onOpenAccount)
             1 -> SecuritiesTab(d)
-            else -> PlanTab(d, targets, targetsDefault, onEditTargets)
+            else -> PlanTab(d, targets, targetsDefault, onEditTargets, plans)
         }
     }
 }
@@ -176,10 +177,10 @@ private fun SecuritiesTab(d: MoneyData) {
 
 /** 計画：積立状況・資産配分の目標・ローン完済・将来の見込み */
 @Composable
-private fun PlanTab(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onEditTargets: () -> Unit) {
+private fun PlanTab(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onEditTargets: () -> Unit, plans: PlansEdit?) {
     val today = remember { LocalDate.now() }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SavingsSection(d)
+        PlansSection(d, plans)
         AllocationSection(d, targets, targetsDefault, onEditTargets)
         LoanSection(d, today)
         ProjectionSection(d, today)
@@ -470,34 +471,3 @@ private fun ProjectionSection(d: MoneyData, today: LocalDate) {
     }
 }
 
-/** 毎月の積立：直近12か月の推移（積立先ごとの積み上げ）と、選んだ月の総額・積立先ごと・払った口座ごと */
-@Composable
-private fun SavingsSection(d: MoneyData) {
-    val all = d.savingsMonthly
-    if (all.isEmpty()) return
-    val recent = all.takeLast(12)
-    var month by remember(d) { mutableStateOf(recent.last().month) }
-    val sel = all.firstOrNull { it.month == month } ?: recent.last()
-    val dests = recent.flatMap { m -> m.byDest.map { it.first } }.distinct()
-    Section("積立状況", subtitle = "銀行・カードから証券口座・iDeCo などへの毎月の積立（直近12か月）") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StackedBars(
-                labels = recent.map { it.month.takeLast(2).trimStart('0') + "月" },
-                series = dests.map { dst -> recent.map { m -> m.byDest.firstOrNull { it.first == dst }?.second ?: 0L } },
-                names = dests,
-                colors = dests.indices.map { seriesColor(it) },
-                extra = { i -> "合計 " + Yen.yen(recent[i].total) },
-            )
-            Legend(dests, dests.indices.map { seriesColor(it) })
-            MonthSwitcher(sel.month, all.map { it.month }) { month = it }
-            Kpi("この月の積立の総額", Yen.yen(sel.total), sub = "直近12か月の平均 ${Yen.yen(recent.sumOf { it.total } / recent.size)}")
-            if (sel.total > 0) {
-                Text("積立先ごと", style = MaterialTheme.typography.titleSmall)
-                sel.byDest.forEach { (k, v) -> ShareRow(k, v, sel.total, seriesColor(dests.indexOf(k).coerceAtLeast(0))) }
-                Text("払った口座ごと", style = MaterialTheme.typography.titleSmall)
-                sel.byAccount.forEach { (k, v) -> LineRow(k, { Amount(v) }) }
-            }
-            Note("給与天引きの積立（持株会・会社の確定拠出年金）は銀行の明細に出ないので入っていません。積立先は Money-data の corrections/savings.csv で決めています")
-        }
-    }
-}

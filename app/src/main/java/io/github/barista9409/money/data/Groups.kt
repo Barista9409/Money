@@ -99,6 +99,7 @@ object Groups {
                 if (p <= 0.0) null else if (p >= 1.0) l else l.copy(balance = Math.round(l.balance * p))
             },
             holdingHistory = hh,
+            plans = Plans.forGroup(d.plans, name, accounts),
             group = name,
         )
     }

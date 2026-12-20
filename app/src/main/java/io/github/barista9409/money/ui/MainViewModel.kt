@@ -71,6 +71,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var savingGroups by mutableStateOf(false); private set
 
     /** マネーフォワードにないローン（手で入れたもの）を保存する（Money-data の app/liabilities.csv） */
+    /** 毎月の積立の設定を保存する（Money-data の app/plans.csv） */
+    fun savePlans(list: List<io.github.barista9409.money.data.Plans.Plan>, what: String) {
+        if (savingGroups) return
+        savingGroups = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    MoneyDataWriter(settings.dataRepo, settings.token)
+                        .commit(mapOf(io.github.barista9409.money.data.Plans.FILE to io.github.barista9409.money.data.Plans.write(list)), "積立：$what（Money アプリ）")
+                }
+                data = source.sync().first
+                message = "保存しました（$what）"
+            } catch (e: Exception) {
+                message = "保存できませんでした：${e.message ?: e.javaClass.simpleName}"
+            } finally { savingGroups = false }
+        }
+    }
+
     fun saveManualLiabilities(list: List<io.github.barista9409.money.data.Liability>, what: String) {
         if (savingGroups) return
         savingGroups = true

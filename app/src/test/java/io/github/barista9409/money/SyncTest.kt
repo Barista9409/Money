@@ -2,7 +2,7 @@ package io.github.barista9409.money
 
 import io.github.barista9409.money.data.Categories
 import io.github.barista9409.money.data.Csv
-import io.github.barista9409.money.data.Savings
+import io.github.barista9409.money.data.Plans
 import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Transfers
 import io.github.barista9409.money.sync.MfParse
@@ -155,19 +155,22 @@ class SyncTest {
         assertEquals(Categories.merchant("VISAデビット A MIHONMART"), Categories.merchant("MIHONMART"))
     }
 
-    @Test fun sumsMonthlySavings() {
-        val text = MfParse.TX_HEADER + "\n" + listOf(
-            "0,2026/10/01,見本証券 投信積立代金,-30000,見本銀行 太郎,未分類,未分類,,1,s1",
-            "1,2026/10/12,見本証券 カード積立,-50000,見本カード 太郎,未分類,未分類,,1,s2",
-            "1,2026/12/01,見本証券 投信積立代金,-20000,見本銀行 花子,未分類,未分類,,1,s3",
-            "1,2026/12/05,見本スーパー,-1000,見本銀行 花子,食費,食料品,,0,x1",
-        ).joinToString("\n")
-        val rules = Savings.parseRules("パターン,積立先\n# 説明,\n投信積立代金,見本証券（銀行）\nカード積立,見本証券（カード）\n")
-        val m = Savings.monthly(Savings.items(MoneyData.parseTransactions(text), rules))
-        assertEquals(listOf("2026-10", "2026-11", "2026-12"), m.map { it.month })
-        assertEquals(80000L, m[0].total)
-        assertEquals(listOf("見本証券（カード）" to 50000L, "見本証券（銀行）" to 30000L), m[0].byDest)
-        assertEquals(0L, m[1].total)
-        assertEquals(listOf("見本銀行 花子" to 20000L), m[2].byAccount)
+    @Test fun monthlyPlans() {
+        val text = Plans.HEADER + "\n" +
+            "楽天証券,太郎,見本インデックス・ファンド,50000,楽天カード,\n" +
+            "野村確定拠出年金,太郎,見本外国株式DC,19250,給与天引き,\n" +
+            "持株会,太郎,見本株式会社,30000,給与天引き,奨励金あり\n" +
+            "楽天証券,花子,\"見本ファンド,A\",10000,銀行から,\n" +
+            "楽天証券,一郎,見本バランス,5000,証券口座から,\n" +
+            "楽天証券,太郎,額のない行,,,\n"
+        val l = Plans.parse(text)
+        assertEquals(5, l.size)
+        assertEquals("見本ファンド,A", l[3].name)
+        assertEquals(l, Plans.parse(Plans.write(l)))
+        assertEquals(listOf("楽天証券", "持株会", "野村確定拠出年金"), Plans.byPlace(l).map { it.first })
+        assertEquals(listOf("太郎" to 99250L, "花子" to 10000L, "一郎" to 5000L), Plans.byOwner(l))
+        // グループで絞る：グループの口座の名前に名義が入っているもの
+        assertEquals(listOf("一郎"), Plans.forGroup(l, "子ども", setOf("見本証券 一郎")).map { it.owner })
+        assertEquals(3, Plans.forGroup(l, "太郎", setOf("見本銀行 太郎")).size)
     }
 }
