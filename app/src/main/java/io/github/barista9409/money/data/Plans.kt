@@ -39,4 +39,81 @@ object Plans {
     /** グループで絞るとき：グループの名前か、グループの口座の名前に名義が入っているもの */
     fun forGroup(list: List<Plan>, group: String, accounts: Set<String>): List<Plan> =
         list.filter { p -> p.owner.isNotEmpty() && (group.contains(p.owner) || accounts.any { it.contains(p.owner) }) }
+
+    // ── 保有資産の取得額から、買い付けと積立を推し量る ──
+
+    /** 買い付け（取得額が増えた分）。date は増えたのが見えた取得日 */
+    data class Buy(val date: String, val place: String, val owner: String, val name: String, val amount: Long)
+
+    /** 積立らしいもの：同じ銘柄を何か月か続けて買っている */
+    data class Guess(val place: String, val owner: String, val name: String, val monthly: Long, val months: Int)
+
+    /** 末尾の（…）を外す（入れ子も）。「…(オール・カントリー)(オルカン)」と「…(オール・カントリー)」を同じ銘柄として扱うため */
+    fun baseName(s: String): String {
+        var t = s.trim()
+        while (t.endsWith(")") || t.endsWith("）")) {
+            var depth = 0
+            var start = -1
+            for (i in t.indices.reversed()) {
+                val c = t[i]
+                if (c == ')' || c == '）') depth++
+                else if (c == '(' || c == '（') { depth--; if (depth == 0) { start = i; break } }
+            }
+            if (start <= 0) break
+            t = t.substring(0, start).trim()
+        }
+        return t
+    }
+
+    private val KINDS = setOf("株式(現物)", "投資信託", "年金")
+
+    /** 口座の名前から、どこの（楽天証券・持株会・確定拠出年金）と誰の（最後の語）を出す */
+    fun placeOf(kind: String, institution: String): Pair<String, String> {
+        val inst = baseName(institution)
+        val owner = inst.substringAfterLast(' ', "").takeIf { inst.contains(' ') }.orEmpty()
+        val place = when {
+            inst.contains("楽天証券") -> "楽天証券"
+            inst.contains("持株") -> "持株会"
+            kind == "年金" -> "確定拠出年金"
+            else -> inst.substringBeforeLast(' ')
+        }
+        return place to owner
+    }
+
+    private data class Key(val place: String, val owner: String, val name: String)
+
+    private fun costs(l: List<Holding>): Map<Key, Long> = l.filter { it.kind in KINDS && it.profit != null }
+        .groupBy { h -> placeOf(h.kind, h.institution).let { (p, o) -> Key(p, o, baseName(h.name)) } }
+        .mapValues { (_, v) -> v.sumOf { it.value - (it.profit ?: 0) } }
+
+    /**
+     * 取得日ごとの保有資産を並べ、取得額（評価額 − 評価損益）が増えた分を買い付けとして拾う（古い順）。
+     * 売ったときや分配金で減った分は数えない。前の取得日にその口座がなかった銘柄は、増えたかどうか分からないので数えない
+     */
+    fun buys(history: List<Pair<String, List<Holding>>>, min: Long = 1000): List<Buy> {
+        val out = mutableListOf<Buy>()
+        val snaps = history.sortedBy { it.first }.map { it.first to costs(it.second) }
+        for (i in 1 until snaps.size) {
+            val (_, prev) = snaps[i - 1]
+            val (day, cur) = snaps[i]
+            val places = prev.keys.map { it.place to it.owner }.toSet()
+            for ((k, c) in cur) {
+                val before = prev[k] ?: if ((k.place to k.owner) in places) 0L else continue
+                if (c - before >= min) out += Buy(day, k.place, k.owner, k.name, c - before)
+            }
+        }
+        return out
+    }
+
+    /** 2か月以上続けて買っている銘柄を、月の額の真ん中の値で積立とみなす（額の大きい順） */
+    fun guesses(buys: List<Buy>): List<Guess> =
+        buys.groupBy { Key(it.place, it.owner, it.name) }.mapNotNull { (k, l) ->
+            val perMonth = l.groupBy { it.date.take(7) }.values.map { m -> m.sumOf { it.amount } }.sorted()
+            if (perMonth.size < 2) return@mapNotNull null
+            Guess(k.place, k.owner, k.name, perMonth[perMonth.size / 2], perMonth.size)
+        }.sortedByDescending { it.monthly }
+
+    /** 設定にもうある銘柄か（名前の末尾の（…）は見ない。名義が空ならどの名義でもよい） */
+    fun planned(plans: List<Plan>, owner: String, name: String): Boolean =
+        plans.any { baseName(it.name) == baseName(name) && (owner.isEmpty() || it.owner.isEmpty() || it.owner == owner) }
 }

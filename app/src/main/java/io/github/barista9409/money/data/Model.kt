@@ -72,6 +72,12 @@ data class MoneyData(
     val plans: List<Plans.Plan> = emptyList(),
 ) {
     val latest: HistoryPoint? get() = history.lastOrNull()
+    /** 前日比：日ごとの記録の、最新の日とそのひとつ前の日（なければ null） */
+    val dayPair: Pair<HistoryPoint, HistoryPoint>? get() {
+        val days = history.filter { !it.monthEnd && it.date.length == 10 }.sortedBy { it.date }
+        if (days.size < 2) return null
+        return days[days.size - 2] to days.last()
+    }
     val totalDebt: Long get() = liabilities.sumOf { it.balance }
     val netWorth: Long get() = (latest?.total ?: 0) - totalDebt
 

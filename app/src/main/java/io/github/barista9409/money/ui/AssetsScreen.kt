@@ -62,15 +62,18 @@ fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolea
 }
 
 /** 資産：資産総額・推移・内訳・口座・負債 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
     var openKind by remember { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         val last = d.latest
+        val day = d.dayPair
         HeroCard("資産総額", last?.let { Yen.yen(it.total) } ?: "—") {
             Spacer(Modifier.height(8.dp))
             val ya = d.yearAgoMonthEnd()
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                day?.let { (a, b) -> (b.total - a.total).let { HeroChip("前日比（${dayLabel(a.date)}から）", Yen.signed(it), it >= 0) } }
                 if (last != null && ya != null) (last.total - ya.total).let { HeroChip("1年前の月末から", Yen.signed(it), it >= 0) }
             }
             Spacer(Modifier.height(8.dp))
@@ -83,8 +86,10 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
                 val total = kinds.sumOf { it.second }
                 kinds.forEach { (k, v) ->
                     val profit = d.holdings.filter { it.kind == k }.mapNotNull { it.profit }.takeIf { it.isNotEmpty() }?.sum()
+                    val dayDiff = day?.let { (a, b) -> (b.parts[k] ?: 0L) - (a.parts[k] ?: 0L) }
                     ShareRow(k, v, total, kindColor(k), onClick = { openKind = if (openKind == k) null else k },
-                        sub = profit?.let { "損益 ${Yen.signed(it)}円" })
+                        sub = listOfNotNull(dayDiff?.let { "前日比 ${Yen.signed(it)}円" }, profit?.let { "損益 ${Yen.signed(it)}円" })
+                            .joinToString("・").ifEmpty { null })
                     if (openKind == k) {
                         Column(Modifier.padding(start = 20.dp, bottom = 8.dp)) {
                             d.holdings.filter { it.kind == k }.sortedByDescending { it.value }.forEach { h ->
@@ -471,3 +476,5 @@ private fun ProjectionSection(d: MoneyData, today: LocalDate) {
     }
 }
 
+/** 「2026-12-19」→「12/19」 */
+private fun dayLabel(date: String): String = date.drop(5).split('-').joinToString("/") { it.trimStart('0') }

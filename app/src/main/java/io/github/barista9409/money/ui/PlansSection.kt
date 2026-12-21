@@ -52,15 +52,12 @@ fun PlansSection(d: MoneyData, edit: PlansEdit?) {
     Section("毎月の積立", subtitle = "楽天証券・持株会・確定拠出年金で毎月決まって買っているもの",
         action = edit?.let { e -> { TextButton(onClick = { adding = true }, enabled = !e.saving) { Text("足す") } } }) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (list.isEmpty()) {
-                Note("まだありません。「足す」から、口座・名義・銘柄・毎月の額を入れてください")
-                return@Column
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (list.isEmpty()) Note("まだありません。「足す」から入れるか、下の「保有資産から見えた積立」から選んでください")
+            if (list.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Kpi("毎月の合計", Yen.yen(total), modifier = Modifier.weight(1f))
                 Kpi("1年で", Yen.yen(total * 12), modifier = Modifier.weight(1f))
             }
-            Text("人ごと", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+            if (list.isNotEmpty()) Text("人ごと", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
             owners.forEach { (o, v) -> ShareRow(o.ifEmpty { "（名義なし）" }, v, total, ownerColor(o)) }
             Plans.byPlace(list).forEach { (place, items) ->
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
@@ -85,6 +82,7 @@ fun PlansSection(d: MoneyData, edit: PlansEdit?) {
                     }
                 }
             }
+            BuysBlock(d, list, edit)
             Spacer(Modifier.height(4.dp))
             Note("証券会社などの設定はマネーフォワードから読めないので、変えたときはここで直してください（押すと直せます）。保存先は Money-data の app/plans.csv")
         }
@@ -98,6 +96,38 @@ fun PlansSection(d: MoneyData, edit: PlansEdit?) {
                 e.save(next, if (cur == null) "「${p.name}」を足す" else "「${p.name}」を直す"); adding = false; editing = null
             },
             onDelete = { e.save(e.all.filter { it != cur }, "「${cur?.name}」を消す"); editing = null })
+    }
+}
+
+/** 保有資産の取得額の増え方から見えた、積立らしいものと最近の買い付け */
+@Composable
+private fun BuysBlock(d: MoneyData, plans: List<Plan>, edit: PlansEdit?) {
+    val buys = remember(d) { Plans.buys(d.holdingHistory) }
+    val guesses = remember(buys, plans) { Plans.guesses(buys).filter { !Plans.planned(plans, it.owner, it.name) } }
+    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+    Text("保有資産から見えた積立", style = MaterialTheme.typography.titleSmall)
+    Note("同期した日ごとの取得額（評価額 − 評価損益）が増えた分を買い付けとみなし、2か月以上続いている銘柄を出しています")
+    if (guesses.isEmpty()) Note(if (buys.isEmpty()) "まだ記録がたまっていません（マネーフォワードの同期を毎日続けると見えてきます）" else "設定にないものは見つかっていません")
+    guesses.forEach { g ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(g.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                Note(listOf(g.place, g.owner, "${g.months}か月").filter { it.isNotEmpty() }.joinToString("・"))
+            }
+            Text("月 約" + Yen.yen(g.monthly), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            if (edit != null) TextButton(onClick = {
+                val p = Plan(g.place, g.owner, g.name, g.monthly, "", "保有資産の取得額から推定")
+                edit.save(edit.all + p, "「${g.name}」を足す")
+            }, enabled = !edit.saving) { Text("入れる") }
+        }
+    }
+    val recent = buys.takeLast(8).reversed()
+    if (recent.isNotEmpty()) {
+        Text("最近の買い付け", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        recent.forEach { b ->
+            LineRow(b.name, { Text(Yen.yen(b.amount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) },
+                sub = listOf(b.date.drop(5).replace('-', '/'), b.place, b.owner).filter { it.isNotEmpty() }.joinToString("・"))
+        }
     }
 }
 

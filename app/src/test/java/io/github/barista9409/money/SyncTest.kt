@@ -53,10 +53,14 @@ class SyncTest {
             <table class="table table-bordered table-eq"><thead><tr><th>銘柄コード</th><th>銘柄名</th><th>評価額</th><th>評価損益</th><th>保有金融機関</th></tr></thead>
             <tbody><tr><td>0000</td><td>見本工業</td><td>1,000円</td><td>100円</td><td>見本証券</td></tr></tbody></table></section>
             <section id="portfolio_det_pns"><table class="table"><tr><th>名称</th><th>現在価値</th><th>評価損益</th></tr>
-            <tr><td>見本DC</td><td>300円</td><td>-5円</td></tr></table></section>
+            <tr><td>見本DC</td><td>300円</td><td>-5円</td></tr></table>
+            <h2>年金</h2></section>
+            <section id="portfolio_det_po"><table class="table table-po"><tr><th>名称</th><th>現在の価値</th><th>保有金融機関</th></tr>
+            <tr><td>見本ポイント</td><td>9円</td><td>見本カード</td></tr></table></section>
         """.trimIndent()
         val h = MfParse.portfolio(Jsoup.parse(html))
-        assertEquals(listOf("株式(現物)", "年金"), h.map { it.kind })
+        // ポイントの表の前に「年金」の見出しがあっても、区切りの id でポイントと分かる
+        assertEquals(listOf("株式(現物)", "年金", "ポイント"), h.map { it.kind })
         val acc = MfParse.accountBalances(Jsoup.parse("""
             <table id="account-table"><tr><th>金融機関</th><th>残高</th><th>最終取得日時</th></tr>
             <tr><td><a href="/accounts/show/x">見本銀行 太郎</a> <a href="#">編集</a></td><td>1,234円</td><td>12/19 10:00</td></tr></table>
@@ -172,5 +176,26 @@ class SyncTest {
         // グループで絞る：グループの口座の名前に名義が入っているもの
         assertEquals(listOf("一郎"), Plans.forGroup(l, "子ども", setOf("見本証券 一郎")).map { it.owner })
         assertEquals(3, Plans.forGroup(l, "太郎", setOf("見本銀行 太郎")).size)
+    }
+
+    @Test fun buysAndGuessesFromHoldings() {
+        fun h(name: String, value: Long, cost: Long, inst: String, kind: String = "投資信託") =
+            io.github.barista9409.money.data.Holding("x", kind, name, value, value - cost, inst)
+        val hist = listOf(
+            "2026-10-01" to listOf(h("見本インデックス(愛称)", 1000, 900, "見本証券 太郎"), h("見本DC", 500, 400, "", "年金")),
+            "2026-10-26" to listOf(h("見本インデックス(愛称)", 1500, 900, "見本証券 太郎"), h("見本DC", 600, 400, "", "年金")),
+            "2026-10-27" to listOf(h("見本インデックス", 52000, 50900, "見本証券 太郎"), h("見本DC", 20600, 20400, "", "年金")),
+            "2026-11-27" to listOf(h("見本インデックス", 104000, 100900, "見本証券 太郎"), h("見本DC", 40000, 40400, "", "年金"),
+                h("見本新ファンド", 30000, 30000, "見本証券 太郎"), h("見本バランス", 9000, 9000, "見本証券 花子")),
+        )
+        val b = Plans.buys(hist)
+        assertEquals(listOf(50000L, 20000L, 50000L, 20000L, 30000L), b.map { it.amount })   // 花子の口座は前になかったので数えない
+        assertEquals("見本インデックス", b[0].name)
+        assertEquals("太郎", b[0].owner); assertEquals("確定拠出年金", b[1].place)
+        val g = Plans.guesses(b)
+        assertEquals(listOf("見本インデックス" to 50000L, "見本DC" to 20000L), g.map { it.name to it.monthly })
+        assertEquals("見本全世界", Plans.baseName("見本全世界(オール)(愛称)"))
+        assertEquals("見本金", Plans.baseName("見本金(為替なし)(見本金(為替なし))"))
+        assertTrue(Plans.planned(listOf(Plans.Plan("確定拠出年金", "太郎", "見本DC", 1)), "", "見本DC"))
     }
 }
