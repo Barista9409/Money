@@ -198,4 +198,10 @@ class SyncTest {
         assertEquals("見本金", Plans.baseName("見本金(為替なし)(見本金(為替なし))"))
         assertTrue(Plans.planned(listOf(Plans.Plan("確定拠出年金", "太郎", "見本DC", 1)), "", "見本DC"))
     }
+
+    @Test fun dayPairSkipsWeekend() {
+        fun p(d: String, t: Long) = io.github.barista9409.money.data.HistoryPoint(d, false, t, emptyMap())
+        val d = MoneyData("x", listOf(p("2026-12-18", 100), p("2026-12-19", 150), p("2026-12-20", 151)), emptyMap(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        assertEquals("2026-12-18" to "2026-12-20", d.dayPair!!.let { it.first.date to it.second.date })  // 日曜は金曜と比べる
+    }
 }

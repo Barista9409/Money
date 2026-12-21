@@ -72,11 +72,17 @@ data class MoneyData(
     val plans: List<Plans.Plan> = emptyList(),
 ) {
     val latest: HistoryPoint? get() = history.lastOrNull()
-    /** 前日比：日ごとの記録の、最新の日とそのひとつ前の日（なければ null） */
+    /**
+     * 前日比：日ごとの記録の、最新の日と、その前の平日（なければ null）。
+     * 土日は値が動かないので、日曜・月曜に開いても金曜と比べる
+     */
     val dayPair: Pair<HistoryPoint, HistoryPoint>? get() {
         val days = history.filter { !it.monthEnd && it.date.length == 10 }.sortedBy { it.date }
-        if (days.size < 2) return null
-        return days[days.size - 2] to days.last()
+        val last = days.lastOrNull() ?: return null
+        val prev = days.dropLast(1).lastOrNull { p ->
+            runCatching { java.time.LocalDate.parse(p.date).dayOfWeek.value <= 5 }.getOrDefault(true)
+        } ?: return null
+        return prev to last
     }
     val totalDebt: Long get() = liabilities.sumOf { it.balance }
     val netWorth: Long get() = (latest?.total ?: 0) - totalDebt

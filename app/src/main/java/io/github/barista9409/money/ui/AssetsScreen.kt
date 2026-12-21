@@ -96,6 +96,9 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
                                 LineRow(h.name, {
                                     Column(horizontalAlignment = Alignment.End) {
                                         Amount(h.value)
+                                        h.dayChange?.takeIf { it != 0L }?.let { c ->
+                                            Text("前日比 " + Yen.signed(c), style = MaterialTheme.typography.labelSmall, color = if (c >= 0) Good else Bad)
+                                        }
                                         h.profit?.let { p ->
                                             val r = Insights.profitRate(h)
                                             Text(Yen.signed(p) + (r?.let { "（${if (it >= 0) "+" else "−"}${"%.1f".format(kotlin.math.abs(it) * 100)}%）" } ?: ""),

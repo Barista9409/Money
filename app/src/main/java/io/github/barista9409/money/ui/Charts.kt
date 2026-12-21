@@ -1,5 +1,7 @@
 package io.github.barista9409.money.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -151,6 +153,7 @@ fun StackedArea(
     modifier: Modifier = Modifier,
     height: Dp = 210.dp,
     axisLabel: (Int) -> String = { labels[it].take(4) },
+    legend: (@Composable () -> Unit)? = null,
 ) {
     var sel by remember(labels) { mutableStateOf<Int?>(null) }
     val n = labels.size
@@ -198,7 +201,31 @@ fun StackedArea(
             }
         }
         AxisRow(axisLabel(0), axisLabel(n / 2), axisLabel(n - 1))
-        Legend(names, colors)
+        if (legend != null) legend() else Legend(names, colors)
+    }
+}
+
+/** 押して表示・非表示を切り替える凡例。消した項目は丸を抜いて薄く出す */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ToggleLegend(names: List<String>, colors: List<Color>, hidden: Set<String>, onToggle: (String) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { i, s ->
+            val on = s !in hidden
+            Row(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(if (on) colors[i].copy(alpha = 0.14f) else Color.Transparent)
+                    .border(1.dp, colors[i].copy(alpha = if (on) 0.5f else 0.25f), RoundedCornerShape(50))
+                    .clickable { onToggle(s) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(if (on) colors[i] else Color.Transparent)
+                    .border(1.5.dp, colors[i].copy(alpha = if (on) 1f else 0.5f), CircleShape))
+                Spacer(Modifier.width(6.dp))
+                Text(s, style = MaterialTheme.typography.labelMedium,
+                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+            }
+        }
     }
 }
 
