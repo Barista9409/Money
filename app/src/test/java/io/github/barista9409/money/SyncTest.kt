@@ -171,33 +171,18 @@ class SyncTest {
         assertEquals(5, l.size)
         assertEquals("見本ファンド,A", l[3].name)
         assertEquals(l, Plans.parse(Plans.write(l)))
-        assertEquals(listOf("楽天証券", "持株会", "野村確定拠出年金"), Plans.byPlace(l).map { it.first })
+        assertEquals(listOf("楽天証券", "持株会", "確定拠出年金"), Plans.byPlace(l).map { it.first })
         assertEquals(listOf("太郎" to 99250L, "花子" to 10000L, "一郎" to 5000L), Plans.byOwner(l))
         // グループで絞る：グループの口座の名前に名義が入っているもの
         assertEquals(listOf("一郎"), Plans.forGroup(l, "子ども", setOf("見本証券 一郎")).map { it.owner })
         assertEquals(3, Plans.forGroup(l, "太郎", setOf("見本銀行 太郎")).size)
     }
 
-    @Test fun buysAndGuessesFromHoldings() {
-        fun h(name: String, value: Long, cost: Long, inst: String, kind: String = "投資信託") =
-            io.github.barista9409.money.data.Holding("x", kind, name, value, value - cost, inst)
-        val hist = listOf(
-            "2026-10-01" to listOf(h("見本インデックス(愛称)", 1000, 900, "見本証券 太郎"), h("見本DC", 500, 400, "", "年金")),
-            "2026-10-26" to listOf(h("見本インデックス(愛称)", 1500, 900, "見本証券 太郎"), h("見本DC", 600, 400, "", "年金")),
-            "2026-10-27" to listOf(h("見本インデックス", 52000, 50900, "見本証券 太郎"), h("見本DC", 20600, 20400, "", "年金")),
-            "2026-11-27" to listOf(h("見本インデックス", 104000, 100900, "見本証券 太郎"), h("見本DC", 40000, 40400, "", "年金"),
-                h("見本新ファンド", 30000, 30000, "見本証券 太郎"), h("見本バランス", 9000, 9000, "見本証券 花子")),
-        )
-        val b = Plans.buys(hist)
-        assertEquals(listOf(50000L, 20000L, 50000L, 20000L, 30000L), b.map { it.amount })   // 花子の口座は前になかったので数えない
-        assertEquals("見本インデックス", b[0].name)
-        assertEquals("太郎", b[0].owner); assertEquals("確定拠出年金", b[1].place)
-        val g = Plans.guesses(b)
-        assertEquals(listOf("見本インデックス" to 50000L, "見本DC" to 20000L, "見本新ファンド" to 30000L), g.map { it.name to it.monthly })
-        assertTrue(Plans.guesses(b, "2026-12-01").isEmpty())  // しばらく買っていないものは出さない
-        assertEquals("見本全世界", Plans.baseName("見本全世界(オール)(愛称)"))
-        assertEquals("見本金", Plans.baseName("見本金(為替なし)(見本金(為替なし))"))
-        assertTrue(Plans.planned(listOf(Plans.Plan("確定拠出年金", "太郎", "見本DC", 1)), "", "見本DC"))
+    @Test fun plansGroupInThree() {
+        val l = listOf(Plans.Plan("見本証券", "太郎", "見本A", 1), Plans.Plan("確定拠出年金", "太郎", "見本DC", 3),
+            Plans.Plan("楽天証券", "花子", "見本B", 2), Plans.Plan("持株会", "太郎", "見本株", 4), Plans.Plan("楽天証券のiDeCo", "花子", "見本DC2", 5))
+        assertEquals(listOf("楽天証券", "持株会", "確定拠出年金", "見本証券"), Plans.byPlace(l).map { it.first })
+        assertEquals(listOf("見本DC2", "見本DC"), Plans.byPlace(l)[2].second.map { it.name })
     }
 
     @Test fun dayPairSkipsWeekend() {

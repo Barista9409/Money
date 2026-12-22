@@ -50,13 +50,13 @@ import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Yen
 
 @Composable
-fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onOpenAccount: (String) -> Unit, onEditTargets: () -> Unit,
+fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolean, onEditTargets: () -> Unit,
                  plans: PlansEdit? = null) {
     var view by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth()) {
         PillTabs(view, listOf("資産", "有価証券", "計画"), { view = it })
         when (view) {
-            0 -> AssetsMain(d, onOpenAccount)
+            0 -> AssetsMain(d)
             1 -> SecuritiesTab(d)
             else -> PlanTab(d, targets, targetsDefault, onEditTargets, plans)
         }
@@ -66,7 +66,7 @@ fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolea
 /** 資産：資産総額・推移・内訳・口座・負債 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
+private fun AssetsMain(d: MoneyData) {
     var openKind by remember { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         val last = d.latest
@@ -110,24 +110,6 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
                                     }
                                 }, sub = h.institution)
                             }
-                        }
-                    }
-                }
-            }
-        }
-
-        Section("口座", subtitle = "種類を押すと開きます。口座を押すと、その口座の入出金") {
-            Column {
-                var openTypes by remember { mutableStateOf(setOf<String>()) }
-                d.accountGroups.forEach { (type, list) ->
-                    val isOpen = type in openTypes
-                    GroupHeader(type, "${list.size}口座", if (type != "カード") list.sumOf { it.balance ?: 0L } else null, isOpen) {
-                        openTypes = if (isOpen) openTypes - type else openTypes + type
-                    }
-                    if (isOpen) list.forEach { a ->
-                        val name = d.accountNames.firstOrNull { it == a.name }
-                        Column(Modifier.fillMaxWidth().padding(start = 12.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = name != null) { name?.let(onOpenAccount) }) {
-                            LineRow(a.name, { Text(a.balance?.let { Yen.yen(it) } ?: "—", fontWeight = FontWeight.SemiBold) }, sub = "登録 ${a.registered}")
                         }
                     }
                 }

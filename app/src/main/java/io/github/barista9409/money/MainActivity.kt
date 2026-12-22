@@ -27,6 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.ui.AnalysisScreen
+import io.github.barista9409.money.ui.AccountsScreen
 import io.github.barista9409.money.ui.AssetsScreen
 import io.github.barista9409.money.ui.PlansEdit
 import io.github.barista9409.money.ui.GroupPicker
@@ -93,7 +96,9 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Home("ホーム", Icons.Default.Home),
     Tx("入出金", Icons.AutoMirrored.Filled.ReceiptLong),
     Analysis("分析", Icons.Default.PieChart),
+    Accounts("口座", Icons.Default.AccountBalanceWallet),
     Assets("資産", Icons.Default.AccountBalance),
+    /** 下の並びには出さず、右上のボタンから開く */
     More("その他", Icons.Default.Menu),
 }
 
@@ -131,13 +136,16 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                         GroupPicker(vm.group, vm.groups.keys.toList(), vm::selectGroup, onEdit = { go(Tab.More); openSettings = false; openGroups++ })
                     if (vm.syncing || vm.mfSyncing || vm.correcting || vm.savingGroups) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.5.dp)
                     else IconButton(onClick = { vm.sync() }) { Icon(Icons.Default.Refresh, "更新") }
+                    IconButton(onClick = { go(Tab.More) }) {
+                        Icon(Icons.Default.Menu, "その他", tint = if (tab == Tab.More) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
-                Tab.entries.forEach { t ->
+                Tab.entries.filter { it != Tab.More }.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t, onClick = { go(t) },
                         icon = { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) },
@@ -178,7 +186,8 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                     onOpenSettings = { go(Tab.More); openSettings = true })
                 Tab.Tx -> TxScreen(d, txAccount, { txAccount = it }, vm.correcting, vm::setTransfer)
                 Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
-                Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.Tx); txAccount = it }, { go(Tab.More); openSettings = true },
+                Tab.Accounts -> AccountsScreen(d) { go(Tab.Tx); txAccount = it }
+                Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.More); openSettings = true },
                     PlansEdit(vm.data?.plans.orEmpty(), vm.savingGroups) { l, w -> vm.savePlans(l, w) })
                 Tab.More -> {}
             }
