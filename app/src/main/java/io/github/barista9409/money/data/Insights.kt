@@ -350,9 +350,13 @@ object Insights {
         val last = d.latest?.let(::dayOf) ?: return emptyList()
         val from = last.minusDays(days)
         val pts = d.history.filter { p -> dayOf(p)?.let { !it.isBefore(from) } == true }
+        // 日ごとの記録は今月の分しかないことが多いので、それより前は月末の値でつなぐ（期間を変えても同じ線にならないように）
         val daily = pts.filter { !it.monthEnd }
-        val use = if (daily.size >= 5) daily else pts
-        return use.map { p -> p.date to INVEST_KINDS.sumOf { p.parts[it] ?: 0L } }
+        val firstDay = daily.minOfOrNull { it.date }
+        // 長い期間では日ごとの点を1週間おきに間引き、月末の点と間隔をそろえる（最後の日は残す）
+        val thin = if (days > 31) daily.filterIndexed { i, _ -> i % 7 == 0 || i == daily.size - 1 } else daily
+        val use = if (firstDay == null) pts else pts.filter { it.monthEnd && it.date < firstDay.take(7) } + thin
+        return use.sortedBy { dayOf(it) }.map { p -> p.date to INVEST_KINDS.sumOf { p.parts[it] ?: 0L } }
     }
 
     /**
@@ -361,6 +365,19 @@ object Insights {
      */
     data class HoldingMove(val h: Holding, val prevDate: String?, val prevMove: Long?, val monthDate: String?, val monthMove: Long?) {
         val rate: Double? get() = profitRate(h)
+    }
+
+    /** 負債のまとまり（クレジットカード・住宅ローン・その他）。残高のあるものだけ */
+    fun debtGroups(d: MoneyData): List<Pair<String, List<Liability>>> {
+        val order = listOf("クレジットカード", "住宅ローン", "その他")
+        return d.liabilities.filter { it.balance != 0L }.groupBy { l ->
+            val t = l.kind + " " + l.name
+            when {
+                t.contains("カード") -> "クレジットカード"
+                t.contains("住宅") || l.manual || t.contains("ローン") -> "住宅ローン"
+                else -> "その他"
+            }
+        }.toList().sortedBy { order.indexOf(it.first) }
     }
 
     fun holdingMoves(d: MoneyData, kinds: List<String> = INVEST_KINDS): List<HoldingMove> {

@@ -103,16 +103,19 @@ fun PlansSection(d: MoneyData, edit: PlansEdit?) {
 @Composable
 private fun BuysBlock(d: MoneyData, plans: List<Plan>, edit: PlansEdit?) {
     val buys = remember(d) { Plans.buys(d.holdingHistory) }
-    val guesses = remember(buys, plans) { Plans.guesses(buys).filter { !Plans.planned(plans, it.owner, it.name) } }
+    val since = remember(d) { d.holdingHistory.maxOfOrNull { it.first }?.let { runCatching { java.time.LocalDate.parse(it).minusDays(45).toString() }.getOrNull() } }
+    val guesses = remember(buys, plans) { Plans.guesses(buys, since).filter { !Plans.planned(plans, it.owner, it.name) } }
     HorizontalDivider(Modifier.padding(vertical = 6.dp))
     Text("保有資産から見えた積立", style = MaterialTheme.typography.titleSmall)
-    Note("同期した日ごとの取得額（評価額 − 評価損益）が増えた分を買い付けとみなし、2か月以上続いている銘柄を出しています")
+    val from = d.holdingHistory.minOfOrNull { it.first }
+    Note("同期した日ごとの取得額（評価額 − 評価損益）が増えた分を買い付けとみなしています。" +
+        (from?.let { "記録は${it.drop(5).replace('-', '/')}から。" } ?: "") + "毎月の積立がそろって見えるのは、記録が1か月たまってからです（楽天証券・持株会・確定拠出年金）")
     if (guesses.isEmpty()) Note(if (buys.isEmpty()) "まだ記録がたまっていません（マネーフォワードの同期を毎日続けると見えてきます）" else "設定にないものは見つかっていません")
     guesses.forEach { g ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(g.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-                Note(listOf(g.place, g.owner, "${g.months}か月").filter { it.isNotEmpty() }.joinToString("・"))
+                Note(listOf(g.place, g.owner, if (g.months >= 2) "${g.months}か月続けて" else "1回（まとめ買いかも）").filter { it.isNotEmpty() }.joinToString("・"))
             }
             Text("月 約" + Yen.yen(g.monthly), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             if (edit != null) TextButton(onClick = {

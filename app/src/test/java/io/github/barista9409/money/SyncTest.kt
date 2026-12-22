@@ -193,7 +193,8 @@ class SyncTest {
         assertEquals("見本インデックス", b[0].name)
         assertEquals("太郎", b[0].owner); assertEquals("確定拠出年金", b[1].place)
         val g = Plans.guesses(b)
-        assertEquals(listOf("見本インデックス" to 50000L, "見本DC" to 20000L), g.map { it.name to it.monthly })
+        assertEquals(listOf("見本インデックス" to 50000L, "見本DC" to 20000L, "見本新ファンド" to 30000L), g.map { it.name to it.monthly })
+        assertTrue(Plans.guesses(b, "2026-12-01").isEmpty())  // しばらく買っていないものは出さない
         assertEquals("見本全世界", Plans.baseName("見本全世界(オール)(愛称)"))
         assertEquals("見本金", Plans.baseName("見本金(為替なし)(見本金(為替なし))"))
         assertTrue(Plans.planned(listOf(Plans.Plan("確定拠出年金", "太郎", "見本DC", 1)), "", "見本DC"))

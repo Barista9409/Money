@@ -105,13 +105,17 @@ object Plans {
         return out
     }
 
-    /** 2か月以上続けて買っている銘柄を、月の額の真ん中の値で積立とみなす（額の大きい順） */
-    fun guesses(buys: List<Buy>): List<Guess> =
+    /**
+     * 買い付けのあった銘柄を、月の額の真ん中の値で積立の候補にする（続いた月の多い順、額の大きい順）。
+     * 記録が短いうちは1回だけの買い付けも出す（months が1なら、まとめ買いかもしれない）。
+     * since より前にしか買っていない銘柄は出さない（やめた積立）
+     */
+    fun guesses(buys: List<Buy>, since: String? = null): List<Guess> =
         buys.groupBy { Key(it.place, it.owner, it.name) }.mapNotNull { (k, l) ->
+            if (since != null && l.none { it.date >= since }) return@mapNotNull null
             val perMonth = l.groupBy { it.date.take(7) }.values.map { m -> m.sumOf { it.amount } }.sorted()
-            if (perMonth.size < 2) return@mapNotNull null
             Guess(k.place, k.owner, k.name, perMonth[perMonth.size / 2], perMonth.size)
-        }.sortedByDescending { it.monthly }
+        }.sortedWith(compareByDescending<Guess> { it.months }.thenByDescending { it.monthly })
 
     /** 設定にもうある銘柄か（名前の末尾の（…）は見ない。名義が空ならどの名義でもよい） */
     fun planned(plans: List<Plan>, owner: String, name: String): Boolean =

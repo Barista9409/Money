@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,10 +82,11 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
             HeroNote("負債 ${Yen.yen(d.totalDebt)}　純資産 ${Yen.yen(d.netWorth)}")
         }
         HistorySection("資産推移", d, d.history)
-        Section("資産の内訳", subtitle = "種類を押すと、銘柄ごとの評価額と損益率") {
+        Section("資産の内訳", subtitle = "円グラフに触れると割合。下の種類を押すと、銘柄ごとの評価額と損益率") {
             Column {
                 val kinds = d.holdingsByKind
                 val total = kinds.sumOf { it.second }
+                Donut(kinds.filter { it.second > 0 }, Modifier.padding(bottom = 8.dp), colorOf = { _, k -> kindColor(k) })
                 kinds.forEach { (k, v) ->
                     val profit = d.holdings.filter { it.kind == k }.mapNotNull { it.profit }.takeIf { it.isNotEmpty() }?.sum()
                     val dayDiff = day?.let { (a, b) -> (b.parts[k] ?: 0L) - (a.parts[k] ?: 0L) }
@@ -113,17 +116,17 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
             }
         }
 
-        Section("口座", subtitle = "口座を押すと、その口座の入出金") {
+        Section("口座", subtitle = "種類を押すと開きます。口座を押すと、その口座の入出金") {
             Column {
+                var openTypes by remember { mutableStateOf(setOf<String>()) }
                 d.accountGroups.forEach { (type, list) ->
-                    Row(Modifier.padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(type, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.weight(1f))
-                        if (type != "カード") Text(Yen.yen(list.sumOf { it.balance ?: 0L }), style = MaterialTheme.typography.labelLarge)
+                    val isOpen = type in openTypes
+                    GroupHeader(type, "${list.size}口座", if (type != "カード") list.sumOf { it.balance ?: 0L } else null, isOpen) {
+                        openTypes = if (isOpen) openTypes - type else openTypes + type
                     }
-                    list.forEach { a ->
+                    if (isOpen) list.forEach { a ->
                         val name = d.accountNames.firstOrNull { it == a.name }
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = name != null) { name?.let(onOpenAccount) }) {
+                        Column(Modifier.fillMaxWidth().padding(start = 12.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = name != null) { name?.let(onOpenAccount) }) {
                             LineRow(a.name, { Text(a.balance?.let { Yen.yen(it) } ?: "—", fontWeight = FontWeight.SemiBold) }, sub = "登録 ${a.registered}")
                         }
                     }
@@ -133,12 +136,38 @@ private fun AssetsMain(d: MoneyData, onOpenAccount: (String) -> Unit) {
 
         Section("負債 ${Yen.yen(d.totalDebt)}") {
             Column {
-                d.liabilities.filter { it.balance != 0L }.forEach { l ->
-                    LineRow(l.name, { Amount(l.balance) }, sub = "${l.kind}・${l.institution}" + (if (l.manual) "・手入力（${l.asOf} 時点）" else ""))
+                var closed by remember { mutableStateOf(setOf<String>()) }
+                Insights.debtGroups(d).forEach { (g, list) ->
+                    val isOpen = g !in closed
+                    GroupHeader(g, "${list.size}件", list.sumOf { it.balance }, isOpen) { closed = if (isOpen) closed + g else closed - g }
+                    if (isOpen) list.forEach { l ->
+                        Column(Modifier.padding(start = 12.dp)) {
+                            // カードは名称が「ご利用残高」だけなので、カードの名前を見出しにする
+                            val generic = l.name.isBlank() || l.name.contains("利用残高")
+                            LineRow(if (generic) l.institution else l.name, { Amount(l.balance) },
+                                sub = (if (generic) l.kind else "${l.kind}・${l.institution}") + (if (l.manual) "・手入力（${l.asOf} 時点）" else ""))
+                        }
+                    }
                 }
                 if (d.liabilities.any { it.manual }) Note("手入力の残高は、設定の「マネーフォワードにないローン」で直せます")
             }
         }
+    }
+}
+
+/** 開け閉めできるまとまりの見出し（名前・件数・合計） */
+@Composable
+private fun GroupHeader(title: String, count: String, total: Long?, open: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(4.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(6.dp))
+        Note(count)
+        Spacer(Modifier.weight(1f))
+        if (total != null) Text(Yen.yen(total), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
