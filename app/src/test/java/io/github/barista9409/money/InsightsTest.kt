@@ -214,7 +214,9 @@ class InsightsTest {
         val m = Insights.holdingMoves(d).single()
         assertEquals("2026-12-08", m.prevDate); assertEquals(10L, m.prevMove)
         assertEquals("2026-11-01", m.monthDate); assertEquals(60L, m.monthMove)  // 買い増しの分（評価額 +500）は入らない
-        assertEquals(5, Insights.securitiesTrend(d, 90).size)  // 日次が少ないので月末の点も使う
+        // 今月より前は月末の点でつなぎ、長い期間では日ごとの点を1週間おきに間引く（12/01・12/09 が残る）
+        assertEquals(listOf("2026-10", "2026-11", "2026-12-01", "2026-12-09"), Insights.securitiesTrend(d, 90).map { it.first })
+        assertEquals(listOf("2026-11", "2026-12-01", "2026-12-08", "2026-12-09"), Insights.securitiesTrend(d, 30).map { it.first })
     }
 
     @Test fun holdingSnapshotsAndDayChange() {
