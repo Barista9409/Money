@@ -132,7 +132,7 @@ fun TxScreen(d: MoneyData, account: String?, onAccountChange: (String?) -> Unit,
 }
 
 @Composable
-private fun DayHeader(date: String, list: List<Tx>) {
+internal fun DayHeader(date: String, list: List<Tx>) {
     val total = list.filter { it.inTotals }.sumOf { it.amount }
     val label = runCatching {
         val ld = LocalDate.parse(date.replace('/', '-'))

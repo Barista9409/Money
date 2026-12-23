@@ -186,7 +186,7 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
                     onOpenSettings = { go(Tab.More); openSettings = true })
                 Tab.Tx -> TxScreen(d, txAccount, { txAccount = it }, vm.correcting, vm::setTransfer)
                 Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
-                Tab.Accounts -> AccountsScreen(d) { go(Tab.Tx); txAccount = it }
+                Tab.Accounts -> AccountsScreen(d)
                 Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.More); openSettings = true },
                     PlansEdit(vm.data?.plans.orEmpty(), vm.savingGroups) { l, w -> vm.savePlans(l, w) })
                 Tab.More -> {}

@@ -1,5 +1,6 @@
 package io.github.barista9409.money
 
+import io.github.barista9409.money.data.AccountView
 import io.github.barista9409.money.data.Account
 import io.github.barista9409.money.data.Budget
 import io.github.barista9409.money.data.Holding
@@ -319,5 +320,18 @@ class InsightsTest {
         val all = Insights.loan(d, today)!!
         assertEquals(1_800_000L, all.balance); assertEquals(150_000L, all.monthly)
         assertEquals(1_800_000L, d.totalDebt)
+    }
+
+    @Test fun accountBalanceFromTransactions() {
+        val tx = listOf(tx("2026/12/01", "見本給与", 300_000), tx("2026/12/03", "見本スーパー", -5_000), tx("2026/12/06", "見本後払い", -1_000))
+        val now = listOf(Holding("1", "預金・現金", "普通預金", 1_000_000, null, "見本銀行"))
+        val a = Account("見本銀行", "銀行", 900_000, "")
+        val d = data(tx, holdings = now, accounts = listOf(a)).copy(holdingHistory = listOf("2026-12-05" to now))
+        val s = AccountView.balanceSeries(d, a).toMap()
+        // 12/05 の残高から戻す。12/06 の明細は取得日より後なので入っていない
+        assertEquals(1_000_000L, s["2026-12-05"]); assertEquals(1_000_000L, s["2026-12-03"]); assertEquals(1_005_000L, s["2026-12-02"])
+        assertEquals(1_005_000L, s["2026-12-01"]); assertEquals(705_000L, s["2026-11-30"]); assertEquals(null, s["2026-12-06"])
+        assertEquals(listOf(0L, 6_000L), AccountView.monthly(tx, false, 2).map { it.second })
+        assertEquals(listOf(30L), AccountView.spans("2026-12-01", "2027-01-15", listOf(30L, 91L)))
     }
 }
