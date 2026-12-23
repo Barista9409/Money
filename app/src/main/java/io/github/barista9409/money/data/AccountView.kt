@@ -10,7 +10,43 @@ object AccountView {
     fun matches(account: String, institution: String): Boolean =
         institution == account || institution.startsWith("$account(") || institution.startsWith("$account（")
 
-    fun holdingsOf(d: MoneyData, account: String): List<Holding> = d.holdings.filter { matches(account, it.institution) }
+    /**
+     * 確定拠出年金の銘柄には、口座の名前が書かれていない（同期では空、書き出しでは「確定拠出年金」とだけ）ので、どの口座のものかを残高から見分ける。
+     * 取得日ごとに、口座の分からない年金の銘柄から、口座一覧の年金の口座の残高とちょうど合う組み合わせを探し、銘柄名 → 口座名を決める
+     */
+    fun pensionOwners(d: MoneyData): Map<String, String> = d.pensionOwners
+
+    internal fun findPensionOwners(d: MoneyData): Map<String, String> {
+        run {
+            val accs = d.accounts.filter { it.type == "年金" && it.balance != null }
+            val out = mutableMapOf<String, String>()
+            if (accs.isEmpty()) return out
+            for ((_, l) in d.holdingHistory.sortedByDescending { it.first } + listOf("" to d.holdings)) {
+                val rows = l.filter { it.kind == "年金" && unowned(d, it) }
+                if (rows.isEmpty() || rows.size > 14) continue
+                val used = BooleanArray(rows.size)
+                val found = mutableMapOf<String, String>()
+                for (a in accs) {
+                    val free = rows.indices.filter { !used[it] }
+                    val pick = (1 until (1 shl free.size)).firstOrNull { m ->
+                        free.indices.filter { m shr it and 1 == 1 }.sumOf { rows[free[it]].value } == a.balance
+                    } ?: continue
+                    free.indices.filter { pick shr it and 1 == 1 }.forEach { used[free[it]] = true; found[rows[free[it]].name] = a.name }
+                }
+                found.forEach { (k, v) -> out.putIfAbsent(k, v) }
+            }
+            return out
+        }
+    }
+
+    /** 口座一覧のどの口座の名前とも合わない金融機関（空、または「確定拠出年金」とだけ書かれたもの） */
+    private fun unowned(d: MoneyData, h: Holding): Boolean = d.accounts.none { matches(it.name, h.institution) }
+
+    /** この銘柄がこの口座のものか */
+    fun belongs(d: MoneyData, account: String, h: Holding): Boolean =
+        matches(account, h.institution) || (h.kind == "年金" && unowned(d, h) && pensionOwners(d)[h.name] == account)
+
+    fun holdingsOf(d: MoneyData, account: String): List<Holding> = d.holdings.filter { belongs(d, account, it) }
 
     /** 今の残高（保有資産があればその合計） */
     fun balance(d: MoneyData, a: Account): Long? = holdingsOf(d, a.name).takeIf { it.isNotEmpty() }?.sumOf { it.value } ?: a.balance
@@ -26,17 +62,7 @@ object AccountView {
     /** 取得日ごとの口座の残高（古い順） */
     fun series(d: MoneyData, account: String): List<Pair<String, Long>> =
         d.holdingHistory.sortedBy { it.first }.mapNotNull { (day, l) ->
-            l.filter { matches(account, it.institution) }.takeIf { it.isNotEmpty() }?.let { day to it.sumOf { h -> h.value } }
-        }
-
-    /** 取得日ごとの銘柄の評価額と取得額（古い順）。取得額は評価額 − 評価損益 */
-    data class Point(val date: String, val value: Long, val cost: Long?)
-
-    fun holdingSeries(d: MoneyData, h: Holding): List<Point> =
-        d.holdingHistory.sortedBy { it.first }.mapNotNull { (day, l) ->
-            l.filter { it.key == h.key }.takeIf { it.isNotEmpty() }?.let { m ->
-                Point(day, m.sumOf { it.value }, if (m.all { it.profit != null }) m.sumOf { it.value - (it.profit ?: 0) } else null)
-            }
+            l.filter { belongs(d, account, it) }.takeIf { it.isNotEmpty() }?.let { day to it.sumOf { h -> h.value } }
         }
 
     /** この口座の明細（新しい順） */
@@ -81,13 +107,6 @@ object AccountView {
         if (list.size <= max) return list
         val step = (list.size + max - 1) / max
         return list.filterIndexed { i, _ -> i % step == 0 || i == list.size - 1 }
-    }
-
-    /** 選べる期間：記録がその期間より長いものだけ（それより短いと、どれを選んでも同じ線になるため）。全期間はいつも選べる */
-    fun spans(first: String?, last: String?, all: List<Long>): List<Long> {
-        val f = first?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return emptyList()
-        val l = last?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return emptyList()
-        return all.filter { f.isBefore(l.minusDays(it)) }
     }
 
     /** 期間で絞る（days が null なら全期間）。最後の日から数える */

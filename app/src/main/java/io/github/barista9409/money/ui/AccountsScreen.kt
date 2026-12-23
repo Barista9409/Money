@@ -1,6 +1,20 @@
 package io.github.barista9409.money.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import java.time.LocalDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,19 +64,14 @@ import io.github.barista9409.money.data.Yen
 
 /**
  * 口座タブ（マネーフォワードの「口座」と同じ作り）。
- * 種類ごとの口座の札 → 押すと口座の画面（全体推移・内訳）→ 銘柄を押すと銘柄の画面（評価額と取得価額の推移）
+ * 種類ごとにまとめた口座の札（押すと開く）→ 押すと口座の画面（証券などは全体推移・内訳、銀行などは利用履歴・残高推移）
  */
 @Composable
 fun AccountsScreen(d: MoneyData) {
     var account by rememberSaveable { mutableStateOf<String?>(null) }
-    var holding by rememberSaveable { mutableStateOf<String?>(null) }
     val a = account?.let { n -> d.accounts.firstOrNull { it.name == n } }
-    val h = holding?.let { k -> d.holdings.firstOrNull { it.key == k } }
-    when {
-        a != null && h != null -> { BackHandler { holding = null }; HoldingDetail(d, a, h) { holding = null } }
-        a != null -> { BackHandler { account = null }; AccountDetail(d, a, { account = null }) { holding = it.key } }
-        else -> AccountList(d) { account = it.name }
-    }
+    if (a != null) { BackHandler { account = null }; AccountDetail(d, a) { account = null } }
+    else AccountList(d) { account = it.name }
 }
 
 /** 種類（銀行・証券・年金・カードなど）ごとに、口座の札を並べる */
@@ -70,9 +79,21 @@ fun AccountsScreen(d: MoneyData) {
 private fun AccountList(d: MoneyData, onOpen: (Account) -> Unit) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 24.dp)) {
         if (d.accounts.isEmpty()) Note("口座がまだありません（マネーフォワードから同期すると出ます）", Modifier.padding(16.dp))
+        var open by rememberSaveable { mutableStateOf(listOf<String>()) }
         d.accountGroups.forEach { (type, list) ->
-            Text(type, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp))
-            list.forEach { a ->
+            val isOpen = type in open
+            val total = if (type == "カード") list.sumOf { AccountView.cardDebt(d, it.name) ?: 0L } else list.sumOf { AccountView.balance(d, it) ?: 0L }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable { open = if (isOpen) open - type else open + type }
+                .padding(horizontal = 4.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (isOpen) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text(type, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.width(8.dp))
+                Note("${list.size}口座")
+                Spacer(Modifier.weight(1f))
+                Text((if (type == "カード") "利用残高 " else "") + Yen.yen(total), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            if (isOpen) list.forEach { a ->
                 val debt = if (type == "カード") AccountView.cardDebt(d, a.name) else null
                 AccountCard(a.name, if (type == "カード") null else AccountView.balance(d, a), debt) { onOpen(a) }
             }
@@ -116,7 +137,7 @@ private val SPANS: List<Pair<Long?, String>> = listOf(30L to "1か月", 91L to "
 
 /** 口座の画面：全体推移と内訳 */
 @Composable
-private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit, onHolding: (Holding) -> Unit) {
+private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit) {
     val holdings = remember(d, a) { AccountView.holdingsOf(d, a.name) }
     val hasInside = holdings.any { it.kind != "預金・現金" }
     val tx = remember(d, a) { AccountView.txOf(d, a.name) }
@@ -144,10 +165,10 @@ private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit, onHoldin
         val t = tabs.getOrElse(tab) { tabs.first() }
         TabRow2(tabs, tabs.indexOf(t)) { tab = it }
         when (t) {
-            "全体推移" -> { val pts = remember(d, a) { AccountView.series(d, a.name) }; Trend(pts.map { it.first to listOf(it.second) }, listOf("残高"), synced = true) }
-            "内訳" -> Inside(holdings, onHolding)
+            "全体推移" -> { val pts = remember(d, a) { AccountView.series(d, a.name) }; TimeChart(pts, synced = true) }
+            "内訳" -> Inside(holdings)
             "利用履歴" -> UseHistory(tx)
-            else -> { val pts = remember(d, a) { AccountView.balanceSeries(d, a) }; Trend(pts.map { it.first to listOf(it.second) }, listOf("残高"), synced = false) }
+            else -> { val pts = remember(d, a) { AccountView.balanceSeries(d, a) }; TimeChart(pts, synced = false) }
         }
     }
 }
@@ -165,30 +186,61 @@ private fun TabRow2(labels: List<String>, selected: Int, onSelect: (Int) -> Unit
     }
 }
 
-/** 期間を選べる推移のグラフ。synced が true なら、同期した日ごとの記録から（記録が短いことを書き添える） */
+/**
+ * 期間を選べる推移のグラフ。横軸は日付で、選んだ期間の幅をとる（記録がその期間より短ければ、記録のない左側は空く）。
+ * 触れた日の値を出す。synced が true なら同期した日ごとの記録、false なら明細からさかのぼった残高
+ */
 @Composable
-private fun Trend(points: List<Pair<String, List<Long>>>, names: List<String>, synced: Boolean) {
-    val first = points.firstOrNull()?.first
-    val choices = remember(points) {
-        val ok = AccountView.spans(first, points.lastOrNull()?.first, SPANS.mapNotNull { it.first })
-        SPANS.filter { it.first == null || it.first in ok }
-    }
+private fun TimeChart(points: List<Pair<String, Long>>, synced: Boolean) {
     var span by rememberSaveable { mutableStateOf<Long?>(91L) }
-    val use = if (choices.any { it.first == span }) span else choices.firstOrNull()?.first
-    val shown = remember(points, use) { AccountView.thin(AccountView.within(points, { it.first }, use)) }
+    val last = points.lastOrNull()?.first?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val first = points.firstOrNull()?.first?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-        if (choices.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { Chips(use, choices) { span = it } }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { Chips(span, SPANS) { span = it } }
         Spacer(Modifier.height(8.dp))
-        if (shown.size >= 2) {
-            val colors = listOf(seriesColor(2), MaterialTheme.colorScheme.outline)
-            Lines(shown.map { it.first }, names.indices.map { k -> shown.map { it.second[k].toDouble() } }, names, colors.take(names.size),
-                { Yen.short(it.toLong()) }, height = 220.dp, fromZero = false,
-                axisLabel = { shown[it].first.let { s -> if (use == null || use > 182) s.take(7).replace('-', '/') else s.drop(5).replace('-', '/') } })
+        if (last == null || first == null) { Note("まだ記録がありません"); return@Column }
+        val from = span?.let { last.minusDays(it) } ?: first
+        val shown = remember(points, span) { AccountView.thin(points.filter { it.first >= from.toString() }, 300) }
+        val days = (last.toEpochDay() - from.toEpochDay()).coerceAtLeast(1).toFloat()
+        val xs = shown.map { (LocalDate.parse(it.first).toEpochDay() - from.toEpochDay()) / days }
+        val lo0 = shown.minOfOrNull { it.second } ?: 0L
+        val hi0 = shown.maxOfOrNull { it.second } ?: 0L
+        val pad = ((hi0 - lo0).takeIf { it > 0 } ?: kotlin.math.abs(hi0).coerceAtLeast(1L)) * 0.15
+        val lo = lo0 - pad; val hi = hi0 + pad
+        var sel by remember(shown) { mutableStateOf<Int?>(null) }
+        val line = seriesColor(2)
+        val grid = MaterialTheme.colorScheme.outlineVariant
+        val i = sel ?: (shown.size - 1)
+        if (shown.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(shown[i].first.replace('-', '/'), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(Yen.yen(shown[i].second), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
-        val from = first?.replace('-', '/')
-        if (synced) Note(if (points.size < 2) "推移は、マネーフォワードから毎日同期した日の分からたまっていきます" + (from?.let { "（記録は${it}から）" } ?: "")
-            else "記録は${from}から（マネーフォワードから同期した日の分）。たまるにつれて1か月・3か月…が選べるようになります")
-        else if (from != null) Note("今の残高から入出金の明細をさかのぼって出しています（${from}から）")
+        Canvas(Modifier.fillMaxWidth().height(200.dp).padding(vertical = 8.dp).pointerInput(shown) {
+            fun pick(x: Float) { val f = x / size.width; sel = xs.indices.minByOrNull { kotlin.math.abs(xs[it] - f) } }
+            detectTapGestures { pick(it.x) }
+        }.pointerInput(shown) {
+            fun pick(x: Float) { val f = x / size.width; sel = xs.indices.minByOrNull { kotlin.math.abs(xs[it] - f) } }
+            detectHorizontalDragGestures(onDragEnd = { }) { c, _ -> pick(c.position.x) }
+        }) {
+            val w = size.width; val h = size.height
+            for (k in 0..3) { val y = h * k / 3f; drawLine(grid, Offset(0f, y), Offset(w, y), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))) }
+            val y = { v: Long -> (h - h * ((v - lo) / (hi - lo))).toFloat() }
+            val pts = shown.indices.map { Offset(xs[it] * w, y(shown[it].second)) }
+            if (pts.size >= 2) {
+                val p = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
+                val fill = Path().apply { addPath(p); lineTo(pts.last().x, h); lineTo(pts.first().x, h); close() }
+                drawPath(fill, Brush.verticalGradient(listOf(line.copy(alpha = 0.3f), line.copy(alpha = 0f))))
+                drawPath(p, line, style = Stroke(4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            pts.getOrNull(i)?.let { drawLine(grid, Offset(it.x, 0f), Offset(it.x, h), 2f); drawCircle(line, 7f, it) }
+        }
+        val fmt = { d: LocalDate -> if (days > 200) "${d.year}/${d.monthValue}" else "${d.monthValue}/${d.dayOfMonth}" }
+        Row(Modifier.fillMaxWidth()) {
+            Note(fmt(from)); Spacer(Modifier.weight(1f)); Note(fmt(from.plusDays((days / 2).toLong()))); Spacer(Modifier.weight(1f)); Note(fmt(last))
+        }
+        val f = "${first.year}/${first.monthValue}/${first.dayOfMonth}"
+        if (synced) Note("記録は${f}から（マネーフォワードから毎日同期した日の分）。それより前はマネーフォワードから取れないので、空いています")
+        else Note("今の残高から入出金の明細をさかのぼって出しています（${f}から）")
     }
 }
 
@@ -235,7 +287,7 @@ private fun UseHistory(tx: List<Tx>) {
 
 /** 内訳：種類ごとに銘柄の評価額と評価損益 */
 @Composable
-private fun Inside(holdings: List<Holding>, onHolding: (Holding) -> Unit) {
+private fun Inside(holdings: List<Holding>) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
         holdings.groupBy { it.kind }.forEach { (kind, list) ->
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp)) {
@@ -243,7 +295,7 @@ private fun Inside(holdings: List<Holding>, onHolding: (Holding) -> Unit) {
                 Note("評価額/評価損益")
             }
             list.sortedByDescending { it.value }.forEach { h ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onHolding(h) }.padding(vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val p = h.profit
                     val c = if (p == null) MaterialTheme.colorScheme.onSurfaceVariant else if (p >= 0) Good else Bad
@@ -266,49 +318,3 @@ private fun Inside(holdings: List<Holding>, onHolding: (Holding) -> Unit) {
 
 private fun rate(profit: Long, cost: Long): String =
     if (cost <= 0) "—" else (if (profit >= 0) "+" else "−") + "%.2f%%".format(kotlin.math.abs(profit * 100.0 / cost))
-
-/** 銘柄の画面：評価額・前日比・評価額と取得価額の推移・評価損益・取得価額 */
-@Composable
-private fun HoldingDetail(d: MoneyData, a: Account, h: Holding, onBack: () -> Unit) {
-    val pts = remember(d, h) { AccountView.holdingSeries(d, h) }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        TopRow("詳細", onBack)
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            (d.holdingHistory.maxOfOrNull { it.first } ?: d.latest?.date)?.let { Note("最終取得日：$it", Modifier.fillMaxWidth()) }
-            Spacer(Modifier.height(8.dp))
-            Text(a.name, style = MaterialTheme.typography.bodyMedium)
-            Text(h.name, style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("評価額", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(Yen.yen(h.value), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    DayChange(h.dayChange)
-                }
-            }
-        }
-        val withCost = pts.all { it.cost != null }
-        Trend(pts.map { p -> p.date to listOfNotNull(p.value, p.cost) }, if (withCost) listOf("評価額", "取得価額") else listOf("評価額"), synced = true)
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            val p = h.profit
-            if (p != null) {
-                val cost = h.value - p
-                BigRow("評価損益", "${Yen.signed(p)}円", "評価損益率：${rate(p, cost)}", if (p >= 0) Good else Bad)
-                BigRow("取得価額", Yen.yen(cost))
-            }
-            Note("取得価額は、評価額から評価損益を引いた額です。単価・保有数はマネーフォワードから読んでいないので出していません", Modifier.padding(top = 12.dp))
-            if (d.holdings.count { it.key == h.key } > 1) Note("※ 同じ口座に同じ名前の銘柄が複数あるので、推移はその合計です", Modifier.padding(top = 4.dp))
-        }
-    }
-}
-
-@Composable
-private fun BigRow(label: String, value: String, sub: String? = null, color: Color? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Column(horizontalAlignment = Alignment.End) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, color = color ?: MaterialTheme.colorScheme.onSurface)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.labelMedium, color = color ?: MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    HorizontalDivider()
-}

@@ -203,6 +203,9 @@ data class MoneyData(
         accounts.groupBy { it.type }.toList().sortedBy { (k, _) -> order.indexOf(k).let { if (it < 0) 99 else it } }
     }
 
+    /** 確定拠出年金の銘柄 → 口座名（AccountView.findPensionOwners） */
+    val pensionOwners: Map<String, String> by lazy { AccountView.findPensionOwners(this) }
+
     /** 資産の種類ごとの合計（保有資産から。多い順） */
     val holdingsByKind: List<Pair<String, Long>> by lazy {
         holdings.groupBy { it.kind }.map { (k, v) -> k to v.sumOf { it.value } }.filter { it.second != 0L }.sortedByDescending { it.second }

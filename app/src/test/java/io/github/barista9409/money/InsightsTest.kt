@@ -332,6 +332,17 @@ class InsightsTest {
         assertEquals(1_000_000L, s["2026-12-05"]); assertEquals(1_000_000L, s["2026-12-03"]); assertEquals(1_005_000L, s["2026-12-02"])
         assertEquals(1_005_000L, s["2026-12-01"]); assertEquals(705_000L, s["2026-11-30"]); assertEquals(null, s["2026-12-06"])
         assertEquals(listOf(0L, 6_000L), AccountView.monthly(tx, false, 2).map { it.second })
-        assertEquals(listOf(30L), AccountView.spans("2026-12-01", "2027-01-15", listOf(30L, 91L)))
+    }
+
+    @Test fun pensionHoldingsByBalance() {
+        // 年金の銘柄には金融機関がない。口座一覧の残高と合う組み合わせで、どの口座のものかを決める
+        fun p(name: String, v: Long) = Holding("1", "年金", name, v, 0, "")
+        val accs = listOf(Account("見本年金(太郎)", "年金", 300, ""), Account("見本年金(花子)", "年金", 95, ""))
+        val then = listOf(p("見本DC国内", 100), p("見本DC外国", 200), p("見本DC金", 60), p("見本DC新興国", 40), p("手数料", -5))
+        val now = listOf(p("見本DC国内", 110), p("見本DC外国", 220), p("見本DC金", 70), p("見本DC新興国", 50))
+        val d = data(emptyList(), holdings = now, accounts = accs).copy(holdingHistory = listOf("2026-12-01" to then, "2026-12-05" to now))
+        assertEquals(listOf("見本DC国内", "見本DC外国"), AccountView.holdingsOf(d, "見本年金(太郎)").map { it.name })
+        assertEquals(120L, AccountView.balance(d, accs[1]))
+        assertEquals(listOf("2026-12-01" to 300L, "2026-12-05" to 330L), AccountView.series(d, "見本年金(太郎)"))
     }
 }
