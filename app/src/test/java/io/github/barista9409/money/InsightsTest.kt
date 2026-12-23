@@ -345,4 +345,15 @@ class InsightsTest {
         assertEquals(120L, AccountView.balance(d, accs[1]))
         assertEquals(listOf("2026-12-01" to 300L, "2026-12-05" to 330L), AccountView.series(d, "見本年金(太郎)"))
     }
+
+    @Test fun removedAccountsAndPensionTotal() {
+        val now = listOf(Holding("1", "預金・現金", "普通預金", 100, null, "見本銀行"))
+        val accs = listOf(Account("見本銀行", "銀行", 100, ""), Account("消した銀行", "銀行", 0, ""), Account("明細だけ銀行", "銀行", 5, ""))
+        val tx = listOf(tx("2026/12/01", "見本", -1, account = "明細だけ銀行"), tx("2026/08/01", "見本", -1, account = "消した銀行"))
+        val d = data(tx, holdings = now, accounts = accs).copy(holdingHistory = listOf("2026-12-05" to now))
+        assertEquals(listOf("見本銀行", "明細だけ銀行"), d.accountGroups.flatMap { it.second }.map { it.name })
+        val h = listOf(HistoryPoint("2026-10", true, 0, mapOf("年金" to 10)), HistoryPoint("2026-11", true, 0, mapOf("年金" to 20)),
+            HistoryPoint("2026-12", true, 0, mapOf("年金" to 99)), HistoryPoint("2026-12-01", false, 0, mapOf("年金" to 21)))
+        assertEquals(listOf("2026-10-31" to 10L, "2026-11-30" to 20L, "2026-12-01" to 21L), AccountView.pensionTotal(data(emptyList(), history = h)))
+    }
 }

@@ -165,7 +165,10 @@ private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit) {
         val t = tabs.getOrElse(tab) { tabs.first() }
         TabRow2(tabs, tabs.indexOf(t)) { tab = it }
         when (t) {
-            "全体推移" -> { val pts = remember(d, a) { AccountView.series(d, a.name) }; TimeChart(pts, synced = true) }
+            "全体推移" -> if (a.type == "年金") {
+                val pts = remember(d) { AccountView.pensionTotal(d) }
+                TimeChart(pts, synced = false, note = "確定拠出年金は口座ごとの過去の記録がないため、マネーフォワードの資産推移の「年金」の合計（年金の口座すべて＝2人分の合計）を出しています")
+            } else { val pts = remember(d, a) { AccountView.series(d, a.name) }; TimeChart(pts, synced = true) }
             "内訳" -> Inside(holdings)
             "利用履歴" -> UseHistory(tx)
             else -> { val pts = remember(d, a) { AccountView.balanceSeries(d, a) }; TimeChart(pts, synced = false) }
@@ -191,7 +194,7 @@ private fun TabRow2(labels: List<String>, selected: Int, onSelect: (Int) -> Unit
  * 触れた日の値を出す。synced が true なら同期した日ごとの記録、false なら明細からさかのぼった残高
  */
 @Composable
-private fun TimeChart(points: List<Pair<String, Long>>, synced: Boolean) {
+private fun TimeChart(points: List<Pair<String, Long>>, synced: Boolean, note: String? = null) {
     var span by rememberSaveable { mutableStateOf<Long?>(91L) }
     val last = points.lastOrNull()?.first?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val first = points.firstOrNull()?.first?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -239,7 +242,8 @@ private fun TimeChart(points: List<Pair<String, Long>>, synced: Boolean) {
             Note(fmt(from)); Spacer(Modifier.weight(1f)); Note(fmt(from.plusDays((days / 2).toLong()))); Spacer(Modifier.weight(1f)); Note(fmt(last))
         }
         val f = "${first.year}/${first.monthValue}/${first.dayOfMonth}"
-        if (synced) Note("記録は${f}から（マネーフォワードから毎日同期した日の分）。それより前はマネーフォワードから取れないので、空いています")
+        if (note != null) Note(note)
+        else if (synced) Note("記録は${f}から（マネーフォワードから毎日同期した日の分）。それより前はマネーフォワードから取れないので、空いています")
         else Note("今の残高から入出金の明細をさかのぼって出しています（${f}から）")
     }
 }

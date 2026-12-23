@@ -65,6 +65,33 @@ object AccountView {
             l.filter { belongs(d, account, it) }.takeIf { it.isNotEmpty() }?.let { day to it.sumOf { h -> h.value } }
         }
 
+    /**
+     * マネーフォワードに今もある口座か。最新の保有資産・負債に出てくるか、最近（いちばん新しい明細から45日以内）に明細があるもの。
+     * マネーフォワードで消した口座は、口座一覧の CSV に残っていても、ここで外れる。同期の記録がまだなければ全部出す
+     */
+    fun isCurrent(d: MoneyData, a: Account): Boolean {
+        if (d.holdingHistory.isEmpty()) return true
+        if (d.holdings.any { belongs(d, a.name, it) }) return true
+        if (d.liabilities.any { !it.manual && matches(a.name, it.institution) }) return true
+        val latest = d.transactions.maxOfOrNull { it.date } ?: return false
+        val since = runCatching { java.time.LocalDate.parse(latest.replace('/', '-')).minusDays(45).toString().replace('-', '/') }.getOrNull() ?: return false
+        return d.transactions.any { it.account == a.name && it.date >= since }
+    }
+
+    /**
+     * 確定拠出年金の推移：マネーフォワードの資産推移の「年金」の合計（年金の口座すべての合計。口座ごとには分けられない）。
+     * 今月より前は月末の値（月の最後の日として置く）、今月は日ごとの値
+     */
+    fun pensionTotal(d: MoneyData): List<Pair<String, Long>> {
+        val pts = d.history.filter { it.parts.containsKey("年金") }
+        val daily = pts.filter { !it.monthEnd && it.date.length == 10 }.sortedBy { it.date }
+        val firstMonth = daily.firstOrNull()?.date?.take(7)
+        val months = pts.filter { it.monthEnd && (firstMonth == null || it.date < firstMonth) }.mapNotNull { p ->
+            runCatching { java.time.YearMonth.parse(p.date).atEndOfMonth().toString() }.getOrNull()?.let { it to (p.parts["年金"] ?: 0L) }
+        }
+        return (months + daily.map { it.date to (it.parts["年金"] ?: 0L) }).sortedBy { it.first }
+    }
+
     /** この口座の明細（新しい順） */
     fun txOf(d: MoneyData, account: String): List<Tx> = d.transactions.filter { it.account == account }.sortedByDescending { it.date }
 

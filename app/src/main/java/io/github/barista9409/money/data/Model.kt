@@ -200,7 +200,8 @@ data class MoneyData(
     /** 口座を種別ごとにまとめる（銀行・証券・年金・カード…の順） */
     val accountGroups: List<Pair<String, List<Account>>> by lazy {
         val order = listOf("銀行", "証券", "年金", "電子マネー", "ポイント", "暗号資産", "カード")
-        accounts.groupBy { it.type }.toList().sortedBy { (k, _) -> order.indexOf(k).let { if (it < 0) 99 else it } }
+        // マネーフォワードで消した口座は出さない（口座一覧の CSV には、過去の明細のために残している）
+        accounts.filter { AccountView.isCurrent(this, it) }.groupBy { it.type }.toList().sortedBy { (k, _) -> order.indexOf(k).let { if (it < 0) 99 else it } }
     }
 
     /** 確定拠出年金の銘柄 → 口座名（AccountView.findPensionOwners） */
