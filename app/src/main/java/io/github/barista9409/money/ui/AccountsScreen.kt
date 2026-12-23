@@ -148,8 +148,12 @@ private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit) {
             horizontalAlignment = Alignment.End) {
             val on = MaterialTheme.colorScheme.onPrimaryContainer
             if (a.type == "カード") {
-                Text("利用残高", style = MaterialTheme.typography.labelMedium, color = on)
-                Text(Yen.yen(AccountView.cardDebt(d, a.name) ?: 0), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = on)
+                // マネーフォワードと同じく、今月の利用額を大きく、利用残高（引き落とし前の額）を上に
+                Text("利用残高：${Yen.yen(AccountView.cardDebt(d, a.name) ?: 0)}", style = MaterialTheme.typography.bodyMedium, color = on)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("今月の利用額 ", style = MaterialTheme.typography.titleMedium, color = on)
+                    Text(Yen.yen(AccountView.monthUse(tx)), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = on)
+                }
             } else {
                 Text(AccountView.balance(d, a)?.let { Yen.yen(it) } ?: "—", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = on)
                 DayChange(AccountView.dayChange(d, a.name), on)
@@ -157,8 +161,8 @@ private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit) {
         }
         // 証券など中身のある口座は「全体推移・内訳」、銀行などは「利用履歴・残高推移」（マネーフォワードと同じ）
         val tabs = when {
+            a.type == "カード" -> listOf("利用履歴", "内訳")
             hasInside || a.type == "証券" || a.type == "年金" -> listOf("全体推移") + (if (hasInside) listOf("内訳") else emptyList())
-            a.type == "カード" -> listOf("利用履歴")
             tx.isNotEmpty() -> listOf("利用履歴", "残高推移")
             else -> listOf("残高推移")
         }
@@ -169,7 +173,7 @@ private fun AccountDetail(d: MoneyData, a: Account, onBack: () -> Unit) {
                 val pts = remember(d) { AccountView.pensionTotal(d) }
                 TimeChart(pts, synced = false, note = "確定拠出年金は口座ごとの過去の記録がないため、マネーフォワードの資産推移の「年金」の合計（年金の口座すべて＝2人分の合計）を出しています")
             } else { val pts = remember(d, a) { AccountView.series(d, a.name) }; TimeChart(pts, synced = true) }
-            "内訳" -> Inside(holdings)
+            "内訳" -> if (a.type == "カード") CardInside(tx) else Inside(holdings)
             "利用履歴" -> UseHistory(tx)
             else -> { val pts = remember(d, a) { AccountView.balanceSeries(d, a) }; TimeChart(pts, synced = false) }
         }
@@ -285,6 +289,37 @@ private fun UseHistory(tx: List<Tx>) {
         list.groupBy { it.date }.forEach { (day, l) ->
             DayHeader(day, l)
             l.forEach { TxLine(it) }
+        }
+    }
+}
+
+/** カードの内訳：月ごとの利用を項目（大項目）ごとに円グラフと一覧で。◀ ▶ で月を切り替え */
+@Composable
+private fun CardInside(tx: List<Tx>) {
+    val months = remember(tx) { tx.map { it.date.take(7) }.distinct().sortedDescending() }
+    var idx by rememberSaveable { mutableStateOf(0) }
+    val month = months.getOrNull(idx)
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+        if (month == null) { Note("明細がありません", Modifier.padding(8.dp)); return@Column }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { idx++ }, enabled = idx < months.size - 1) { Text("◀") }
+            Text(month.replace("/", "年") + "月", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            TextButton(onClick = { idx-- }, enabled = idx > 0) { Text("▶") }
+        }
+        val cats = remember(tx, month) { AccountView.byCategory(tx, month) }
+        val total = cats.sumOf { it.second }
+        if (cats.isEmpty()) { Note("この月の利用はありません", Modifier.padding(8.dp)); return@Column }
+        Donut(cats, Modifier.padding(vertical = 8.dp), colorOf = { _, k -> catStyle(k).color })
+        cats.forEach { (k, v) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Dot(catStyle(k).color, 10)
+                Spacer(Modifier.width(10.dp))
+                Text(k, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Note("${v * 100 / total}%")
+                Spacer(Modifier.width(12.dp))
+                Text(Yen.yen(v), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            HorizontalDivider()
         }
     }
 }

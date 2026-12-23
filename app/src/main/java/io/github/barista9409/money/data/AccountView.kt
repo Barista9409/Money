@@ -92,6 +92,17 @@ object AccountView {
         return (months + daily.map { it.date to (it.parts["年金"] ?: 0L) }).sortedBy { it.first }
     }
 
+    /** いちばん新しい明細の月の利用額（出金の合計。振替は入れない） */
+    fun monthUse(tx: List<Tx>): Long {
+        val m = tx.maxOfOrNull { it.date.take(7) } ?: return 0
+        return tx.filter { !it.transfer && it.amount < 0 && it.date.startsWith(m) }.sumOf { -it.amount }
+    }
+
+    /** その月（YYYY/MM）の利用を大項目ごとに（多い順）。返金は差し引く。振替は入れない */
+    fun byCategory(tx: List<Tx>, month: String): List<Pair<String, Long>> =
+        tx.filter { !it.transfer && it.date.startsWith(month) }.groupBy { it.big.ifBlank { "未分類" } }
+            .map { (k, v) -> k to -v.sumOf { it.amount } }.filter { it.second > 0 }.sortedByDescending { it.second }
+
     /** この口座の明細（新しい順） */
     fun txOf(d: MoneyData, account: String): List<Tx> = d.transactions.filter { it.account == account }.sortedByDescending { it.date }
 
