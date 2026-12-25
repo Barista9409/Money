@@ -11,7 +11,7 @@ import java.time.temporal.ChronoUnit
  * 家族の名前（振込の相手が家族なら振替）は公開できないので、Money-data の corrections/family_names.txt から受け取る。
  */
 object Transfers {
-    /** メールの利用速報から作った明細の ID の頭（Money-data の mail/*.csv） */
+    /** メールの利用速報から作った明細の ID の頭（Money-data の mail/ フォルダの CSV） */
     const val MAIL_ID = "mail:"
     /** 速報メールが届かなかった利用（引き落とし額と速報の合計の差）の明細の名前 */
     const val MAIL_GAP = "速報メールにない利用（引き落とし額との差）"
