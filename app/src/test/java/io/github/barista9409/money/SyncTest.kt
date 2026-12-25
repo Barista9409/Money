@@ -135,6 +135,29 @@ class SyncTest {
         assertTrue(Transfers.familyPattern("ミホン タロウ")!!.containsMatchIn("振込 ミホンタロウ"))
     }
 
+    @Test fun mailCardFillsGapWithDebit() {
+        val text = MfParse.TX_HEADER + "\n" + listOf(
+            "1,2026/10/05,見本ストア,-3000,PayPayカード 太郎,未分類,未分類,Visa 10:00,0,mail:m1",
+            "1,2026/10/20,見本カフェ,-1000,PayPayカード 太郎,未分類,未分類,Visa 9:00,0,mail:m2",
+            "1,2026/11/27,PAYPAYカ-ド,-10000,見本銀行A 太郎,現金・カード,電子マネー,,0,d1",
+            "1,2026/11/03,見本ストア,-6000,PayPayカード 太郎,未分類,未分類,Visa 18:00,0,mail:m3",
+            "1,2026/12/28,ペイペイカ-ド,-5000,見本銀行A 太郎,未分類,未分類,,0,d2",
+            "1,2026/12/02,見本ストア,-2000,PayPayカード 太郎,未分類,未分類,Visa 8:00,0,mail:m4",
+            "1,2027/01/27,PAYPAYカ-ド,-4000,見本銀行A 太郎,未分類,未分類,,0,d3",
+        ).joinToString("\n")
+        val out = Transfers.classify(MoneyData.parseTransactions(text), null)
+        val by = out.associateBy { it.id }
+        assertTrue(by.getValue("d1").transfer); assertTrue(by.getValue("d2").transfer)
+        // 10月：引き落とし 10000 − 速報 4000 = 6000 を 10月末に足す
+        val oct = by.getValue("mail:gap:PayPayカード 太郎:2026-10")
+        assertEquals(-6000L, oct.amount); assertEquals("2026/10/31", oct.date); assertTrue(oct.inTotals)
+        // 11月：速報 6000 が引き落とし 5000 より多いので足さず、−1000 を12月に持ち越す（12月：4000 − 2000 − 1000 = 1000）
+        assertNull(by["mail:gap:PayPayカード 太郎:2026-11"])
+        assertEquals(-1000L, by.getValue("mail:gap:PayPayカード 太郎:2026-12").amount)
+        // 支出の合計は、銀行の引き落としの合計と同じ
+        assertEquals(19000L, out.filter { it.inTotals }.sumOf { -it.amount })
+    }
+
     @Test fun fixesCategories() {
         val text = MfParse.TX_HEADER + "\n" + listOf(
             "1,2026/11/01,購入 見本シヨクドウ,-500,見本カード,現金・カード,電子マネー,,0,a1",

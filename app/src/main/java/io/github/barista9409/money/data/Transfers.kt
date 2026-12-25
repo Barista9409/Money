@@ -11,6 +11,10 @@ import java.time.temporal.ChronoUnit
  * 家族の名前（振込の相手が家族なら振替）は公開できないので、Money-data の corrections/family_names.txt から受け取る。
  */
 object Transfers {
+    /** メールの利用速報から作った明細の ID の頭（Money-data の mail/*.csv） */
+    const val MAIL_ID = "mail:"
+    /** 速報メールが届かなかった利用（引き落とし額と速報の合計の差）の明細の名前 */
+    const val MAIL_GAP = "速報メールにない利用（引き落とし額との差）"
     private val INVEST = Regex("楽天証券|マネツクス|マネックス|SBIシヨウケン|SBI証券|トウシンツミタテ|NOMURA|ノムラシヨウケン|コインチエツク|ビツトフライ ?ヤ|bitFlyer|XMTRADING|XM TRADING|野村證券|トレイダ-ズ証券|IG証券|証拠金|委託保証金", RegexOption.IGNORE_CASE)
     private val SELF_MOVE = Regex("定額自動入金|ジドウニユウキン|SMBC\\(ミツイスミトモギ|SMBC\\(ソニ-ギンコウ|カ-ド入金 イオン銀行")
     // 「カ)キヤツシユ」は Kyash（プリペイド）への入金
@@ -68,8 +72,9 @@ object Transfers {
                 SMBC_CARD.containsMatchIn(c) -> { n -> n.contains("三井住友カード") || n.contains("アルビス") }
                 c.contains("ニコス") || c.uppercase().contains("MUFG") -> { n -> n.contains("MUFG") }
                 c.contains("フアミマ") || c.contains("ポケツトカ-ド") -> { n -> n.contains("ファミマ") }
-                // PayPayカードは自動でつながらないので、マネーフォワードの「未対応のカード」に PayPay の CSV を読み込んで使う
-                c.uppercase().contains("PAYPAYカ-ド") || c.uppercase().contains("PAYPAYカード") -> { n -> n.uppercase().contains("PAYPAYカード") }
+                // PayPayカードは自動でつながらないので、メールの利用速報から作った明細（Money-data の mail/）を使う
+                c.uppercase().contains("PAYPAYカ-ド") || c.uppercase().contains("PAYPAYカード") || c.contains("ペイペイカ-ド") || c.contains("ペイペイカード") ->
+                    { n -> n.uppercase().contains("PAYPAYカード") }
                 else -> return null
             }
             val all = cards.filter(brand)
@@ -83,6 +88,7 @@ object Transfers {
         }
 
         val result = HashMap<String, String>()
+        val debitCard = HashMap<String, String>()  // カードの引き落とし → どのカードの分か
         // 1) 同じ金額の出金と入金が、別の自分の口座で4日以内にあれば、口座間の移動
         val dates = tx.associate { it.id to date(it) }
         val insByAmt = tx.filter { it.amount > 0 }.groupBy { it.amount }
@@ -111,13 +117,48 @@ object Transfers {
             val d = dates[t.id]
             val cs = if (t.amount < 0) cardsFor(t) else null
             when {
-                cs != null && cs.isNotEmpty() && d != null && covered(cs, d) -> result[t.id] = "カードの引き落とし（カード側の明細で支出を数えている）"
+                cs != null && cs.isNotEmpty() && d != null && covered(cs, d) -> {
+                    result[t.id] = "カードの引き落とし（カード側の明細で支出を数えている）"
+                    debitCard[t.id] = cs.first()
+                }
                 INVEST.containsMatchIn(c) -> result[t.id] = "証券・暗号資産口座への入出金（資産の移動）"
                 (family?.containsMatchIn(recipient(c)) == true) || SELF_MOVE.containsMatchIn(recipient(c)) -> result[t.id] = "家族の口座どうしの移動"
                 CHARGE.containsMatchIn(c) && (t.big == "現金・カード" || t.big == "未分類") -> result[t.id] = "電子マネーへのチャージ"
             }
         }
         if (result.isEmpty()) return tx
-        return tx.map { t -> result[t.id]?.let { t.copy(transfer = true, note = it) } ?: t }
+        return tx.map { t -> result[t.id]?.let { t.copy(transfer = true, note = it) } ?: t } + mailGaps(tx, debitCard, dates)
+    }
+
+    /**
+     * 利用速報のメールは、すべての利用に届くわけではない。メールから作ったカードは、引き落とし（利用月の翌月）の額と
+     * その月の速報の合計の差を「速報メールにない利用」として利用月の末日に足し、銀行側を振替にしても支出の合計が変わらないようにする。
+     * 速報の合計のほうが多い月（翌月の請求に回った利用など）の差は、次の月に持ち越す
+     */
+    private fun mailGaps(tx: List<Tx>, debitCard: Map<String, String>, dates: Map<String, LocalDate?>): List<Tx> {
+        val mailCards = tx.groupBy { it.account }.filter { (_, l) -> l.all { it.id.startsWith(MAIL_ID) } }.keys
+        if (mailCards.isEmpty()) return emptyList()
+        val out = ArrayList<Tx>()
+        for (card in mailCards) {
+            // 利用月 → 引き落とし額
+            val debits = java.util.TreeMap<String, Long>()
+            for (t in tx) {
+                if (debitCard[t.id] != card) continue
+                val d = dates[t.id] ?: continue
+                val m = d.minusMonths(1).toString().take(7)
+                debits[m] = (debits[m] ?: 0L) - t.amount
+            }
+            val used = tx.filter { it.account == card && it.counted }.groupBy { it.month }.mapValues { (_, l) -> -l.sumOf { it.amount } }
+            var carry = 0L
+            for ((m, paid) in debits) {
+                val gap = paid - (used[m] ?: 0L) + carry
+                if (gap <= 0) { carry = gap; continue }
+                carry = 0L
+                val last = java.time.YearMonth.parse(m).atEndOfMonth().toString().replace('-', '/')
+                out += Tx(date = last, content = MAIL_GAP, amount = -gap, account = card, big = "未分類", mid = "未分類",
+                    memo = "", transfer = false, counted = true, id = "${MAIL_ID}gap:$card:$m", note = "")
+            }
+        }
+        return out
     }
 }

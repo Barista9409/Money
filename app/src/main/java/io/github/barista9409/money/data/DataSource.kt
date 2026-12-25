@@ -16,6 +16,7 @@ import java.net.URL
  * corrections/transfers.csv があれば、そこに挙がった明細を振替として扱う。
  * corrections/manual.csv（アプリで手で直した判定）は、そのあとに当てる。
  * app/groups.csv（アプリで決めたグループ）も受け取る。
+ * mail/*.csv（メールの利用速報から作ったカードの明細。列はマネーフォワードの明細と同じ）も明細に足す。
  * 受け取ったファイルは端末の中（アプリ専用の領域）に控え、通信できないときもそれを表示する。
  * 中身は Git の sha で決まるので、変わっていないファイルは二度取りに行かない。
  */
@@ -51,6 +52,8 @@ class DataSource(private val context: Context) {
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
         for (p in listOf(CORRECTIONS, FAMILY, MANUAL, CATEGORIES, Plans.FILE, Groups.FILE, MoneyData.MANUAL_LIABILITIES)) all[p]?.let { files[p] = it }
+        // メールの利用速報から作ったカードの明細（取得日によらない）
+        for ((p, sha) in all) if (isMailFile(p)) files[p] = sha
         // 取得日ごとの保有資産（値動きを見るため。小さいので全部受け取る）
         files.putAll(holdingSnapshots(all))
         var fetched = 0
@@ -89,7 +92,7 @@ class DataSource(private val context: Context) {
             val name = p.removePrefix("groups/asset_history_").removeSuffix(".csv").replace('_', ' ')
             name to MoneyData.parseHistory(read(files.getValue(p)))
         }
-        val tx = files.keys.filter { it.startsWith("transactions/") }.sorted()
+        val tx = files.keys.filter { it.startsWith("transactions/") || isMailFile(it) }.sorted()
             .flatMap { MoneyData.parseTransactions(read(files.getValue(it))) }
             .let { Transfers.classify(it, Transfers.familyPattern(text(FAMILY))) }
             .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
@@ -103,7 +106,11 @@ class DataSource(private val context: Context) {
             members = text("groups/group_members.csv")?.let(MoneyData::parseMembers).orEmpty(),
             transactions = tx,
             holdings = text("holdings.csv")?.let(MoneyData::parseHoldings).orEmpty(),
-            accounts = text("accounts.csv")?.let(MoneyData::parseAccounts).orEmpty(),
+            accounts = text("accounts.csv")?.let(MoneyData::parseAccounts).orEmpty().let { accs ->
+                // メールから作ったカードは口座一覧にないので、カードとして足す
+                accs + tx.filter { it.id.startsWith(Transfers.MAIL_ID) }.map { it.account }.distinct()
+                    .filter { n -> accs.none { it.name == n } }.map { Account(it, "カード", null, "") }
+            },
             // マネーフォワードにない負債（手で入れたもの）も足す
             liabilities = text("liabilities.csv")?.let(MoneyData::parseLiabilities).orEmpty() +
                 text(MoneyData.MANUAL_LIABILITIES)?.let(MoneyData::parseManualLiabilities).orEmpty(),
@@ -171,6 +178,9 @@ class DataSource(private val context: Context) {
         const val MANUAL = "corrections/manual.csv"
         /** マネーフォワードの分類を直す決まり（内容の正規表現 → 大項目・中項目） */
         const val CATEGORIES = "corrections/categories.csv"
+        /** メールの利用速報から作ったカードの明細を置くフォルダ */
+        const val MAIL_DIR = "mail/"
+        fun isMailFile(path: String) = path.startsWith(MAIL_DIR) && path.endsWith(".csv")
         private val SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/asset_history\\.csv$")
 
         private val IN_SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/(.+\\.csv)$")
