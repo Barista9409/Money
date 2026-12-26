@@ -23,6 +23,15 @@ object Transfers {
     private val NAMED = Regex("(?:振込|フリコミ\\d*)\\s*(.+)")
     private val SMBC_CARD = Regex("ミツイスミトモカ-?ド|ミツイスミトモカード|SMBCカ-ド")
 
+    /** カードごとの請求額（Money-data の mail/ の …_bills.csv） */
+    data class Bill(val account: String, val date: LocalDate, val amount: Long)
+
+    fun parseBills(text: String): List<Bill> = Csv.records(text).mapNotNull { r ->
+        val d = runCatching { LocalDate.parse(r["支払日"].orEmpty().replace('/', '-')) }.getOrNull() ?: return@mapNotNull null
+        val a = r["請求額"]?.trim()?.toLongOrNull() ?: return@mapNotNull null
+        Bill(r["口座"].orEmpty().trim(), d, a)
+    }
+
     /** 証券・暗号資産の口座との入出金らしい内容か（入金と運用の成果を分けるのに使う） */
     fun isInvest(content: String): Boolean = INVEST.containsMatchIn(content)
 
@@ -45,7 +54,7 @@ object Transfers {
      * 振替と判定した明細を transfer=true にし、理由を note に入れて返す。
      * すでに振替のもの・計算対象外のものはそのまま。
      */
-    fun classify(tx: List<Tx>, family: Regex?): List<Tx> {
+    fun classify(tx: List<Tx>, family: Regex?, bills: List<Bill> = emptyList()): List<Tx> {
         if (tx.isEmpty()) return tx
         val cards = tx.map { it.account }.filter { it.contains("カード") }.toSet()
         // カードごとの、明細がある月
@@ -119,7 +128,7 @@ object Transfers {
             when {
                 cs != null && cs.isNotEmpty() && d != null && covered(cs, d) -> {
                     result[t.id] = "カードの引き落とし（カード側の明細で支出を数えている）"
-                    debitCard[t.id] = cs.first()
+                    debitCard[t.id] = whichCard(cs, -t.amount, d, bills, tx)
                 }
                 INVEST.containsMatchIn(c) -> result[t.id] = "証券・暗号資産口座への入出金（資産の移動）"
                 (family?.containsMatchIn(recipient(c)) == true) || SELF_MOVE.containsMatchIn(recipient(c)) -> result[t.id] = "家族の口座どうしの移動"
@@ -128,6 +137,17 @@ object Transfers {
         }
         if (result.isEmpty()) return tx
         return tx.map { t -> result[t.id]?.let { t.copy(transfer = true, note = it) } ?: t } + mailGaps(tx, debitCard, dates)
+    }
+
+    /**
+     * 引き落としがどのカードの分か。同じ額の請求（支払日の前後5日）があればそのカード、
+     * なければいちばん前から使っているカード（2枚目を作る前の引き落としは1枚目の分のため）
+     */
+    private fun whichCard(cards: List<String>, amount: Long, d: LocalDate, bills: List<Bill>, tx: List<Tx>): String {
+        if (cards.size == 1) return cards.first()
+        bills.firstOrNull { it.account in cards && it.amount == amount && kotlin.math.abs(ChronoUnit.DAYS.between(it.date, d)) <= 5 }
+            ?.let { return it.account }
+        return cards.minByOrNull { c -> tx.filter { it.account == c }.minOfOrNull { it.date } ?: "9999" } ?: cards.first()
     }
 
     /**

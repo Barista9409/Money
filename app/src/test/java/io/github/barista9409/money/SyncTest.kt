@@ -158,6 +158,25 @@ class SyncTest {
         assertEquals(19000L, out.filter { it.inTotals }.sumOf { -it.amount })
     }
 
+    @Test fun mailCardsSplitDebitsByBill() {
+        val text = MfParse.TX_HEADER + "\n" + listOf(
+            "1,2026/08/10,見本ストア,-1000,見本カード A 太郎,未分類,未分類,,0,mail:a0",
+            "1,2026/09/10,見本ストア,-1000,見本カード A 太郎,未分類,未分類,,0,mail:a1",
+            "1,2026/09/12,見本カフェ,-500,見本カード B 太郎,未分類,未分類,,0,mail:b1",
+            "1,2026/09/28,PAYPAYカ-ド,-3000,見本銀行A 太郎,未分類,未分類,,0,d0",
+            "1,2026/10/27,PAYPAYカ-ド,-4000,見本銀行A 太郎,未分類,未分類,,0,d1",
+            "1,2026/10/27,PAYPAYカ-ド,-700,見本銀行A 太郎,未分類,未分類,,0,d2",
+        ).joinToString("\n").replace("見本カード", "PayPayカード")
+        val bills = Transfers.parseBills("口座,支払日,請求額,ID\nPayPayカード A 太郎,2026/10/27,4000,mail:x\nPayPayカード B 太郎,2026/10/27,700,mail:y")
+        val by = Transfers.classify(MoneyData.parseTransactions(text), null, bills).associateBy { it.id }
+        // 請求額で見分ける：A は 4000 − 1000 = 3000、B は 700 − 500 = 200
+        assertEquals(-3000L, by.getValue("mail:gap:PayPayカード A 太郎:2026-09").amount)
+        assertEquals(-200L, by.getValue("mail:gap:PayPayカード B 太郎:2026-09").amount)
+        // 請求額のない引き落とし（8月分）は、前から使っている A の分
+        assertEquals(-2000L, by.getValue("mail:gap:PayPayカード A 太郎:2026-08").amount)
+        assertNull(by["mail:gap:PayPayカード B 太郎:2026-08"])
+    }
+
     @Test fun fixesCategories() {
         val text = MfParse.TX_HEADER + "\n" + listOf(
             "1,2026/11/01,購入 見本シヨクドウ,-500,見本カード,現金・カード,電子マネー,,0,a1",

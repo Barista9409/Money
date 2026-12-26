@@ -17,6 +17,7 @@ import java.net.URL
  * corrections/manual.csv（アプリで手で直した判定）は、そのあとに当てる。
  * app/groups.csv（アプリで決めたグループ）も受け取る。
  * mail/ フォルダの CSV（メールの利用速報から作ったカードの明細。列はマネーフォワードの明細と同じ）も明細に足す。
+ * mail/ の …_bills.csv はカードごとの請求額で、銀行の引き落としがどのカードの分かを見分けるのに使う。
  * 受け取ったファイルは端末の中（アプリ専用の領域）に控え、通信できないときもそれを表示する。
  * 中身は Git の sha で決まるので、変わっていないファイルは二度取りに行かない。
  */
@@ -92,9 +93,10 @@ class DataSource(private val context: Context) {
             val name = p.removePrefix("groups/asset_history_").removeSuffix(".csv").replace('_', ' ')
             name to MoneyData.parseHistory(read(files.getValue(p)))
         }
-        val tx = files.keys.filter { it.startsWith("transactions/") || isMailFile(it) }.sorted()
+        val bills = files.keys.filter { isMailBills(it) }.flatMap { Transfers.parseBills(read(files.getValue(it))) }
+        val tx = files.keys.filter { it.startsWith("transactions/") || (isMailFile(it) && !isMailBills(it)) }.sorted()
             .flatMap { MoneyData.parseTransactions(read(files.getValue(it))) }
-            .let { Transfers.classify(it, Transfers.familyPattern(text(FAMILY))) }
+            .let { Transfers.classify(it, Transfers.familyPattern(text(FAMILY)), bills) }
             .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
             .let { MoneyData.applyCorrections(it, text(MANUAL)) }
             .let { Categories.apply(it, Categories.parseRules(text(CATEGORIES))) }
@@ -181,6 +183,8 @@ class DataSource(private val context: Context) {
         /** メールの利用速報から作ったカードの明細を置くフォルダ */
         const val MAIL_DIR = "mail/"
         fun isMailFile(path: String) = path.startsWith(MAIL_DIR) && path.endsWith(".csv")
+        /** カードごとの請求額（口座,支払日,請求額,ID）。引き落としがどのカードの分かを見分ける */
+        fun isMailBills(path: String) = isMailFile(path) && path.endsWith("_bills.csv")
         private val SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/asset_history\\.csv$")
 
         private val IN_SNAPSHOT = Regex("^moneyforward/(\\d{4}-\\d{2}-\\d{2})/(.+\\.csv)$")
