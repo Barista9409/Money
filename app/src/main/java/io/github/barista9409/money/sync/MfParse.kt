@@ -179,6 +179,17 @@ object MfParse {
         return out
     }
 
+    /**
+     * 画面にある表の見出しと行数（読めなかったときに、画面の作りを知るため）。
+     * 金額や口座の名前を出さないよう、見出しだけの行に限り、数字の入った見出しは伏せる
+     */
+    fun tableHeads(doc: Document): String = doc.select("table").joinToString(" / ") { table ->
+        val trs = table.select("tr")
+        val head = trs.firstOrNull { it.select("> th").isNotEmpty() && it.select("> td").isEmpty() }
+        val names = head?.let(::cells)?.joinToString("・") { c -> if (c.any(Char::isDigit)) "（数字）" else c.take(12) } ?: "見出しなし"
+        "$names（${trs.size - (if (head != null) 1 else 0)}行）"
+    }.ifEmpty { "表なし" }
+
     /** 「一括更新」の送り先。見つからなければ null */
     fun aggregationUrl(doc: Document): String? {
         val el = doc.select("a, button, input[type=submit]").firstOrNull {

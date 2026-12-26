@@ -2,6 +2,7 @@ package io.github.barista9409.money.sync
 
 import android.content.Context
 import io.github.barista9409.money.Settings
+import io.github.barista9409.money.data.AccountView
 import io.github.barista9409.money.data.Csv
 import io.github.barista9409.money.data.DataSource
 import kotlinx.coroutines.Dispatchers
@@ -63,20 +64,24 @@ object MfSync {
         progress("資産と口座を読んでいます")
         val days = MfParse.history(mf.get("/bs/history").doc())
         if (days.isEmpty()) throw IllegalStateException("資産推移の画面が読めませんでした（画面の作りが変わったかもしれません）")
+        val accountsPage = mf.get("/accounts").doc()
         val fetched = Fetched(
             months = fetchedMonths,
             days = days,
             holdings = MfParse.portfolio(mf.get("/bs/portfolio").doc()),
             liabilities = runCatching { MfParse.liabilities(mf.get("/bs/liability").doc()) }.getOrDefault(emptyList()),
-            balances = MfParse.accountBalances(mf.get("/accounts").doc()),
+            balances = MfParse.accountBalances(accountsPage),
         )
 
         val changed = merge(source::cachedText, fetched)
         val n = fetched.months.values.sumOf { it.size }
-        val matched = source.cachedText("accounts.csv")?.let { Csv.parse(it).drop(1) }.orEmpty().count { r -> r.isNotEmpty() && balanceOf(fetched.balances, r[0]) != null }
+        val accountRows = source.cachedText("accounts.csv")?.let { Csv.parse(it).drop(1) }.orEmpty().filter { it.size >= 3 }
+        val matched = accountRows.count { balanceOf(fetched.balances, it[0]) != null }
+        val filled = accountRows.count { balanceOf(fetched.balances, it[0]) == null && balanceFromHoldings(fetched.holdings, it) != null }
         val summary = "入出金 ${months.size}か月分（${n}件）、資産推移 ${days.last().date} まで、保有資産 ${fetched.holdings.size}件、口座の残高 ${matched}件" +
+            (if (filled > 0) "（ほかに保有資産の合計から ${filled}件）" else "") +
             (if (fetched.holdings.isEmpty()) "（保有資産の画面が読めませんでした）" else "") +
-            (if (matched == 0) "（口座の画面が読めませんでした：${fetched.balances.size}件）" else "")
+            (if (matched == 0) "（口座の画面が読めませんでした：${fetched.balances.size}件、表の見出し：${MfParse.tableHeads(accountsPage)}）" else "")
         if (changed.isNotEmpty()) {
             progress("Money-data に書き込んでいます")
             val dir = "moneyforward/$today/"
@@ -112,6 +117,14 @@ object MfSync {
         balances.entries.firstOrNull { norm(it.key) == k }?.let { return it.value }
         return balances.entries.filter { norm(it.key).startsWith(k) }.singleOrNull()?.value
     }
+
+    /**
+     * 口座の画面で残高が読めなかった口座（accounts.csv の行）の残高を、保有資産の合計から出す。保有資産にない口座は null。
+     * カードは保有資産に出るのがポイントだけで、残高ではないので対象にしない
+     */
+    fun balanceFromHoldings(holdings: List<MfParse.Holding>, row: List<String>): Long? =
+        if (row[1] == "カード") null
+        else holdings.filter { AccountView.matches(row[0], it.institution) }.takeIf { it.isNotEmpty() }?.sumOf { it.value }
 
     /** 入出金の CSV（見出し付き）で、いちばん新しい月 */
     fun latestMonth(text: String): YearMonth? = Csv.parse(text).drop(1).mapNotNull { r ->
@@ -174,11 +187,12 @@ object MfSync {
             put("liabilities.csv", Csv.write(l))
         }
 
-        // 口座：残高を新しくし、マネーフォワードで新しく登録した口座を足す（消した口座は残す。過去の明細があるため）
+        // 口座：残高を新しくし、マネーフォワードで新しく登録した口座を足す（消した口座は残す。過去の明細があるため）。
+        // 口座の画面で読めなかった口座は、保有資産の合計を残高にする
         val acc = current("accounts.csv")?.let { Csv.parse(it) }.orEmpty().filter { r -> r.any { it.isNotBlank() } }
-        if (f.balances.isNotEmpty() && acc.isNotEmpty()) {
+        if ((f.balances.isNotEmpty() || f.holdings.isNotEmpty()) && acc.isNotEmpty()) {
             val old = acc.drop(1)
-            val body = old.map { r -> balanceOf(f.balances, r[0])?.let { b -> r.toMutableList().also { it[2] = b.toString() } } ?: r }
+            val body = old.map { r -> (balanceOf(f.balances, r[0]) ?: balanceFromHoldings(f.holdings, r))?.let { b -> r.toMutableList().also { it[2] = b.toString() } } ?: r }
             // 読み取りが正しいと分かるとき（今の口座の半分以上が見つかったとき）だけ足す。読み違いで変な口座が増えないように
             val found = old.count { balanceOf(f.balances, it[0]) != null }
             val added = if (found * 2 < old.size) emptyList() else f.balances.filterKeys { k -> old.none { balanceOf(mapOf(k to 0L), it[0]) != null } }

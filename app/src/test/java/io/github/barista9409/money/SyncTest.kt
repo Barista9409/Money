@@ -110,6 +110,30 @@ class SyncTest {
         assertEquals(listOf(YearMonth.of(2026, 11), YearMonth.of(2026, 12)), MfSync.monthsToFetch(YearMonth.of(2026, 12), YearMonth.of(2026, 12)))
     }
 
+    @Test fun fillsAccountBalancesFromHoldings() {
+        val current = mapOf("accounts.csv" to "金融機関,種別,残高,登録日\r\n見本銀行 太郎,銀行,1,2020/01/01\r\n見本銀行 花子,銀行,2,2020/01/01\r\n" +
+            "見本持株,証券,3,2020/01/01\r\n見本カード,カード,,2020/01/01\r\n見本年金,年金,4,2020/01/01\r\n")
+        fun h(name: String, value: Long, inst: String) = MfParse.Holding("預金・現金", name, value, null, inst)
+        val f = MfSync.Fetched(
+            months = emptyMap(), days = MfParse.history(Jsoup.parse(historyHtml)),
+            holdings = listOf(h("普通", 100L, "見本銀行 太郎"), h("定期", 50L, "見本銀行 太郎"), h("普通", 20L, "見本銀行 花子"),
+                h("見本株", 30L, "見本持株(メールアドレスでログイン)"), h("ポイント", 7L, "見本カード"), h("見本投信", 9L, "")),
+            liabilities = emptyList(), balances = emptyMap(),
+        )
+        fun balances(x: MfSync.Fetched) = Csv.records(MfSync.merge({ current[it] }, x).getValue("accounts.csv")).map { it["残高"] }
+        // 口座の画面が読めなくても保有資産の合計を入れる。カードと、保有資産に名前のない口座は変えない。口座は増やさない
+        assertEquals(listOf("150", "20", "30", "", "4"), balances(f))
+        // 口座の画面で読めた口座は、そちらを使う
+        assertEquals(listOf("999", "20", "30", "", "4"), balances(f.copy(balances = mapOf("見本銀行 太郎" to 999L))))
+    }
+
+    @Test fun describesTableHeadsWithoutValues() {
+        val doc = Jsoup.parse("""<table><tr><th>金融機関</th><th>資産</th></tr><tr><td>見本銀行 太郎</td><td>1,234円</td></tr></table>
+            <table><tr><th>見本銀行 花子</th><td>5,678円</td></tr></table>""")
+        assertEquals("金融機関・資産（1行） / 見出しなし（1行）", MfParse.tableHeads(doc))
+        assertEquals("表なし", MfParse.tableHeads(Jsoup.parse("<p>なし</p>")))
+    }
+
     @Test fun classifiesTransfers() {
         val text = MfParse.TX_HEADER + "\n" + listOf(
             "1,2026/11/01,振込 ミホン タロウ,100000,見本銀行B 太郎,未分類,未分類,,0,p1",
