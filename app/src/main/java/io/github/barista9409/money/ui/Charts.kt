@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -417,10 +418,10 @@ fun Lines(
 
 /**
  * ドーナツ（割合）。真ん中に合計、左右に項目の名前と割合（引き出し線つき）。触れた項目を真ん中に出す。
- * 1.5%より小さい項目と、入りきらない項目の名前は書かない（下の一覧で見る）
+ * showAmount なら名前の下に金額も書く。1.5%より小さい項目と、入りきらない項目の名前は書かない（下の一覧で見る）
  */
 @Composable
-fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier, colorOf: (Int, String) -> Color = { i, _ -> seriesColor(i) }) {
+fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier, showAmount: Boolean = false, colorOf: (Int, String) -> Color = { i, _ -> seriesColor(i) }) {
     val total = items.sumOf { it.second.coerceAtLeast(0) }
     if (total <= 0) { Text("データがありません", modifier.padding(16.dp)); return }
     var sel by remember(items) { mutableStateOf<Int?>(null) }
@@ -459,9 +460,9 @@ fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier, colorO
             // 項目の名前：右半分の項目は右、左半分は左に、重ならないように縦に並べる
             val gap = 14.dp.toPx()
             val room = (size.width / 2 - d / 2 - gap).toInt().coerceAtLeast(1)
-            val texts = items.map { (k, v) ->
+            val texts = items.mapIndexed { i, (k, v) ->
                 measurer.measure(k, nameStyle, overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)) to
-                    measurer.measure("${(v * 1000 / total) / 10.0}%", pctStyle, maxLines = 1)
+                    measurer.measure((if (showAmount) Yen.short(v) + "\n" else "") + "${(v * 1000 / total) / 10.0}%", pctStyle.copy(textAlign = if (kotlin.math.cos(mids[i]) >= 0) TextAlign.Start else TextAlign.End), maxLines = 2)
             }
             val lineH = texts.maxOf { (a, b) -> a.size.height + b.size.height }.toFloat()
             for (right in listOf(true, false)) {

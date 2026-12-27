@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +55,9 @@ fun AnalysisScreen(d: MoneyData, startMonth: String?, startCat: String?) {
     }
 }
 
+/** 変動費・固定費・その他の色 */
+private fun kindTone(kind: String): Color = when (kind) { "固定費" -> seriesColor(1); "変動費" -> seriesColor(3); else -> seriesColor(11) }
+
 @Composable
 private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
     val defaultMonth = d.months.getOrNull(d.months.size - 2) ?: d.months.lastOrNull() ?: ""
@@ -65,19 +72,25 @@ private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
         val groups = kinds.filter { kind.isEmpty() || it.first == kind }
         val cats = groups.flatMap { it.second }.sortedByDescending { it.second }
         val total = cats.sumOf { it.second }
+        // 「すべて」では3つの区分にまとめ、押すと中の項目を開く（最初は閉じておく。ホームから項目を選んで来たときは、その区分を開く）
+        val grouped = kind.isEmpty() && kinds.size > 1
+        var openKinds by remember(d, startMonth, startCat) {
+            mutableStateOf(setOfNotNull(kinds.firstOrNull { (_, l) -> l.any { it.first == startCat } }?.first))
+        }
         Section((kind.ifEmpty { "支出" }) + " ${Yen.yen(total)}", subtitle = "円グラフや項目を押すと詳しく") {
             Column {
                 if (kinds.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     Chips(kind, listOf("" to "すべて") + kinds.map { it.first to it.first }) { pick = it; open = null }
                 }
-                Donut(cats, colorOf = { _, k -> catStyle(k).color })
+                if (grouped) Donut(kinds.map { (g, l) -> g to l.sumOf { it.second } }, showAmount = true, colorOf = { _, g -> kindTone(g) })
+                else Donut(cats, colorOf = { _, k -> catStyle(k).color })
                 Spacer(Modifier.height(8.dp))
                 groups.forEach { (g, list) ->
-                    if (groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp)) {
-                        Text(g, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        Text(Yen.yen(list.sumOf { it.second }), style = MaterialTheme.typography.titleSmall)
-                    }
-                    list.forEach { (k, v) ->
+                    val isOpen = !grouped || g in openKinds
+                    if (grouped) ShareRow(g, list.sumOf { it.second }, total, kindTone(g), leading = {
+                        Icon(if (isOpen) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (isOpen) "閉じる" else "開く", tint = kindTone(g))
+                    }, onClick = { openKinds = if (isOpen) openKinds - g else openKinds + g }, sub = list.take(3).joinToString("・") { it.first } + if (list.size > 3) " など${list.size}項目" else "")
+                    if (isOpen) list.forEach { (k, v) ->
                         ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k })
                         if (open == k) {
                             Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
