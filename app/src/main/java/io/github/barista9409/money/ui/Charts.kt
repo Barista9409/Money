@@ -45,6 +45,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.data.KINDS
@@ -410,49 +415,96 @@ fun Lines(
     }
 }
 
-/** ドーナツ（割合）。真ん中に合計。触れた項目を真ん中に出す */
+/**
+ * ドーナツ（割合）。真ん中に合計、左右に項目の名前と割合（引き出し線つき）。触れた項目を真ん中に出す。
+ * 1.5%より小さい項目と、入りきらない項目の名前は書かない（下の一覧で見る）
+ */
 @Composable
 fun Donut(items: List<Pair<String, Long>>, modifier: Modifier = Modifier, colorOf: (Int, String) -> Color = { i, _ -> seriesColor(i) }) {
     val total = items.sumOf { it.second.coerceAtLeast(0) }
     if (total <= 0) { Text("データがありません", modifier.padding(16.dp)); return }
     var sel by remember(items) { mutableStateOf<Int?>(null) }
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(220.dp).pointerInput(items) {
-                detectTapGestures { o ->
-                    val c = Offset(size.width / 2f, size.height / 2f)
-                    var ang = Math.toDegrees(kotlin.math.atan2((o.y - c.y).toDouble(), (o.x - c.x).toDouble())).toFloat() + 90f
-                    if (ang < 0) ang += 360f
-                    var acc = 0f
-                    sel = items.indices.firstOrNull { i -> acc += 360f * items[i].second.coerceAtLeast(0) / total; ang <= acc }
-                        .takeIf { it != sel }
-                }
-            }) {
-                val stroke = size.minDimension * 0.15f
-                val tl = Offset(stroke / 2, stroke / 2)
-                val sz = Size(size.width - stroke, size.height - stroke)
-                drawArc(track, 0f, 360f, false, topLeft = tl, size = sz, style = Stroke(stroke))
-                var start = -90f
-                items.forEachIndexed { i, (k, v) ->
-                    val sweep = 360f * v.coerceAtLeast(0) / total
-                    val g = if (sweep > 4f) 1.6f else 0f
-                    val on = sel == null || sel == i
-                    drawArc(colorOf(i, k).copy(alpha = if (on) 1f else 0.3f), start + g / 2, (sweep - g).coerceAtLeast(0.1f), false,
-                        topLeft = tl, size = sz, style = Stroke(if (sel == i) stroke * 1.18f else stroke, cap = StrokeCap.Butt))
-                    start += sweep
-                }
+    val measurer = rememberTextMeasurer()
+    val nameStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface)
+    val pctStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    BoxWithConstraints(modifier.fillMaxWidth().height(270.dp), contentAlignment = Alignment.Center) {
+        val ring = minOf(180.dp, maxWidth * 0.5f)
+        Canvas(Modifier.fillMaxSize().pointerInput(items) {
+            detectTapGestures { o ->
+                val c = Offset(size.width / 2f, size.height / 2f)
+                var ang = Math.toDegrees(kotlin.math.atan2((o.y - c.y).toDouble(), (o.x - c.x).toDouble())).toFloat() + 90f
+                if (ang < 0) ang += 360f
+                var acc = 0f
+                sel = items.indices.firstOrNull { i -> acc += 360f * items[i].second.coerceAtLeast(0) / total; ang <= acc }
+                    .takeIf { it != sel }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val s = sel
-                Text(if (s == null) "合計" else items[s].first, style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                Text(Yen.short(if (s == null) total else items[s].second), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (s != null) Text("${(items[s].second * 1000 / total) / 10.0}%", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }) {
+            val d = ring.toPx()
+            val stroke = d * 0.17f
+            val tl = Offset(center.x - (d - stroke) / 2, center.y - (d - stroke) / 2)
+            val sz = Size(d - stroke, d - stroke)
+            drawArc(track, 0f, 360f, false, topLeft = tl, size = sz, style = Stroke(stroke))
+            var start = -90f
+            val mids = FloatArray(items.size)
+            items.forEachIndexed { i, (k, v) ->
+                val sweep = 360f * v.coerceAtLeast(0) / total
+                val g = if (sweep > 4f) 1.6f else 0f
+                val on = sel == null || sel == i
+                drawArc(colorOf(i, k).copy(alpha = if (on) 1f else 0.3f), start + g / 2, (sweep - g).coerceAtLeast(0.1f), false,
+                    topLeft = tl, size = sz, style = Stroke(if (sel == i) stroke * 1.18f else stroke, cap = StrokeCap.Butt))
+                mids[i] = Math.toRadians((start + sweep / 2).toDouble()).toFloat()
+                start += sweep
+            }
+            // 項目の名前：右半分の項目は右、左半分は左に、重ならないように縦に並べる
+            val gap = 14.dp.toPx()
+            val room = (size.width / 2 - d / 2 - gap).toInt().coerceAtLeast(1)
+            val texts = items.map { (k, v) ->
+                measurer.measure(k, nameStyle, overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room)) to
+                    measurer.measure("${(v * 1000 / total) / 10.0}%", pctStyle, maxLines = 1)
+            }
+            val lineH = texts.maxOf { (a, b) -> a.size.height + b.size.height }.toFloat()
+            for (right in listOf(true, false)) {
+                val side = items.indices.filter { items[it].second * 1000 >= total * 15 && (kotlin.math.cos(mids[it]) >= 0) == right }
+                    .sortedByDescending { items[it].second }.take((size.height / lineH).toInt())
+                    .sortedBy { kotlin.math.sin(mids[it]) }
+                val ys = labelCenters(side.map { center.y + kotlin.math.sin(mids[it]) * d * 0.56f }, lineH, size.height)
+                side.forEachIndexed { n, i ->
+                    val (name, pct) = texts[i]
+                    val color = colorOf(i, items[i].first)
+                    val alpha = if (sel == null || sel == i) 1f else 0.35f
+                    val dir = if (right) 1f else -1f
+                    val y = ys[n]
+                    val from = Offset(center.x + kotlin.math.cos(mids[i]) * d / 2, center.y + kotlin.math.sin(mids[i]) * d / 2)
+                    val edge = center.x + dir * (d / 2 + gap - 4.dp.toPx())
+                    drawLine(color.copy(alpha = alpha), from, Offset(edge, y), 1.2.dp.toPx())
+                    fun x(w: Int) = if (right) edge + 4.dp.toPx() else edge - 4.dp.toPx() - w
+                    drawText(name, topLeft = Offset(x(name.size.width), y - lineH / 2), alpha = alpha)
+                    drawText(pct, color = color, topLeft = Offset(x(pct.size.width), y - lineH / 2 + name.size.height), alpha = alpha)
+                }
             }
         }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val s = sel
+            Text(if (s == null) "合計" else items[s].first, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(Yen.short(if (s == null) total else items[s].second), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (s != null) Text("${(items[s].second * 1000 / total) / 10.0}%", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
+
+/**
+ * 縦に並べる名前の中心の位置。wanted（上から順）になるべく近く、h ずつ空け、0〜height からはみ出さないようにする。
+ * 上から詰めた並びと下から詰めた並びの真ん中を取り、片側に寄らないようにする
+ */
+internal fun labelCenters(wanted: List<Float>, h: Float, height: Float): List<Float> {
+    fun down(y: FloatArray) { for (i in y.indices) y[i] = maxOf(y[i], if (i == 0) h / 2 else y[i - 1] + h) }
+    fun up(y: FloatArray) { for (i in y.indices.reversed()) y[i] = minOf(y[i], if (i == y.lastIndex) height - h / 2 else y[i + 1] - h) }
+    val a = wanted.toFloatArray().also { down(it); up(it) }
+    val b = wanted.toFloatArray().also { up(it); down(it) }
+    return a.indices.map { (a[it] + b[it]) / 2 }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

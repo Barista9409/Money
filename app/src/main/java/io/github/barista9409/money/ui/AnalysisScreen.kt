@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,31 +58,45 @@ private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
     var open by remember(d, startCat) { mutableStateOf(startCat) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         MonthSwitcher(month, d.months) { month = it; open = null }
-        val cats = d.expenseByCategory(month)
+        // 変動費・固定費・その他（予算の区分）で分けて見る。kind が空なら全部
+        val kinds = remember(d, month) { Insights.expenseByKind(d, month) }
+        var pick by rememberSaveable(startMonth, startCat) { mutableStateOf("") }
+        val kind = pick.takeIf { p -> kinds.any { it.first == p } }.orEmpty()
+        val groups = kinds.filter { kind.isEmpty() || it.first == kind }
+        val cats = groups.flatMap { it.second }.sortedByDescending { it.second }
         val total = cats.sumOf { it.second }
-        Section("支出 ${Yen.yen(total)}", subtitle = "円グラフや項目を押すと詳しく") {
+        Section((kind.ifEmpty { "支出" }) + " ${Yen.yen(total)}", subtitle = "円グラフや項目を押すと詳しく") {
             Column {
+                if (kinds.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Chips(kind, listOf("" to "すべて") + kinds.map { it.first to it.first }) { pick = it; open = null }
+                }
                 Donut(cats, colorOf = { _, k -> catStyle(k).color })
                 Spacer(Modifier.height(8.dp))
-                cats.forEach { (k, v) ->
-                    ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k })
-                    if (open == k) {
-                        Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
-                            d.midBreakdown(month, k).forEach { (mid, mv) ->
-                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                                    Text(mid, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                    Text(Yen.yen(mv), style = MaterialTheme.typography.bodySmall)
+                groups.forEach { (g, list) ->
+                    if (groups.size > 1) Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp)) {
+                        Text(g, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Text(Yen.yen(list.sumOf { it.second }), style = MaterialTheme.typography.titleSmall)
+                    }
+                    list.forEach { (k, v) ->
+                        ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k })
+                        if (open == k) {
+                            Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
+                                d.midBreakdown(month, k).forEach { (mid, mv) ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                        Text(mid, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                        Text(Yen.yen(mv), style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
+                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                d.monthTransactions(month).filter { it.big == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
+                                var span by remember(k) { mutableIntStateOf(24) }
+                                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${k}の月別の推移", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                    Chips(span, listOf(12 to "1年", 24 to "2年", 0 to "全期間")) { span = it }
+                                }
+                                val t = d.categoryTrend(k).let { if (span == 0) it else it.takeLast(span) }
+                                Bars(t.map { it.first }, t.map { it.second }, aName = k, aColor = catStyle(k).color)
                             }
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                            d.monthTransactions(month).filter { it.big == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
-                            var span by remember(k) { mutableIntStateOf(24) }
-                            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${k}の月別の推移", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                                Chips(span, listOf(12 to "1年", 24 to "2年", 0 to "全期間")) { span = it }
-                            }
-                            val t = d.categoryTrend(k).let { if (span == 0) it else it.takeLast(span) }
-                            Bars(t.map { it.first }, t.map { it.second }, aName = k, aColor = catStyle(k).color)
                         }
                     }
                 }
@@ -307,7 +322,9 @@ private fun Budget(d: MoneyData) {
         MonthSwitcher(month, months) { month = it }
         if (rows.isEmpty()) { Text("予算のデータ（budgets.csv）がありません", Modifier.padding(16.dp)); return@Column }
         if (d.group != null) Note("予算は家計全体のものです。ここではグループ「${d.group}」の口座の支出だけと比べています", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        val tb = rows.sumOf { it.budget }; val ta = rows.sumOf { it.actual }
+        // 予算を0円にしている項目は「決めていない」とみなし、合計に入れない（ホームと同じ）
+        val planned = rows.filter { it.budget > 0 }
+        val tb = planned.sumOf { it.budget }; val ta = planned.sumOf { it.actual }
         HeroCard("予算の残り", if (tb >= ta) Yen.yen(tb - ta) else "−" + Yen.yen(ta - tb)) {
             HeroNote("使った額 ${Yen.yen(ta)} ／ 予算 ${Yen.yen(tb)}")
             Spacer(Modifier.height(8.dp))

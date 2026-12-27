@@ -162,14 +162,14 @@ fun TxLine(t: Tx, compact: Boolean = false, onLongClick: (() -> Unit)? = null) {
         CatIcon(t.big, if (compact) 32 else 36)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+            Text(t.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = if (muted) dim else MaterialTheme.colorScheme.onSurface)
             Text(
                 listOfNotNull(
                     if (compact) t.date.drop(5) else null, "${t.big}・${t.mid}", t.account,
                     t.memo.takeIf { it.isNotBlank() }, if (t.transfer) t.note.takeIf { it.isNotBlank() } else null, if (!t.counted) "計算対象外" else null,
                 ).joinToString("　"),
-                style = MaterialTheme.typography.labelSmall, color = dim, maxLines = 1,
+                style = MaterialTheme.typography.labelSmall, color = dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(8.dp))

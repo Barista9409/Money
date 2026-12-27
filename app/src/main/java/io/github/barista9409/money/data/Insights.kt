@@ -309,6 +309,15 @@ object Insights {
         return months.map { f -> val a = m[f.month] ?: LongArray(3); ExpenseMix(f.month, f.income, a[0], a[1], a[2]) }
     }
 
+    val EXPENSE_KINDS = listOf("変動費", "固定費", "その他")
+
+    /** その月の大項目ごとの支出を、予算の区分（変動費・固定費）で分けたもの。区分のない項目は「その他」。支出のない区分は出さない */
+    fun expenseByKind(d: MoneyData, month: String): List<Pair<String, List<Pair<String, Long>>>> {
+        val kindOf = d.budgets.associate { it.big to it.kind }
+        val by = d.expenseByCategory(month).groupBy { (k, _) -> kindOf[k].takeIf { it in EXPENSE_KINDS } ?: "その他" }
+        return EXPENSE_KINDS.mapNotNull { k -> by[k]?.let { k to it } }
+    }
+
     // ───── 有価証券 ─────
 
     /** 資産推移の点の日付（月末の点はその月の最後の日） */
@@ -522,15 +531,29 @@ object Insights {
 
     // ───── 今月の予算 ─────
 
-    /** 予算と使った額の対比 */
-    data class BudgetUse(val label: String, val budget: Long, val used: Long) { val left: Long get() = budget - used }
+    /**
+     * 今月の予算の対比。over は予算を超えた項目（超えた額の多い順）、within は予算内の項目（使った額の多い順）、
+     * unplanned は予算を決めていない（0円を含む）のに支出のある項目（多い順。budget は 0）。
+     * budget・used は予算のある項目だけの合計
+     */
+    data class BudgetView(val over: List<BudgetRow>, val within: List<BudgetRow>, val unplanned: List<BudgetRow>) {
+        val budget: Long get() = (over + within).sumOf { it.budget }
+        val used: Long get() = (over + within).sumOf { it.actual }
+        val left: Long get() = budget - used
+    }
 
-    /** 今月の予算の対比。先頭が全体、そのあとに区分（変動費・固定費）ごと。予算がないとき・グループを選んでいるとき（予算は家計全体のもの）は空 */
-    fun budgetUse(d: MoneyData, today: LocalDate): List<BudgetUse> {
-        val rows = if (d.group != null) emptyList() else d.budgetRows(ym(today))
-        if (rows.sumOf { it.budget } <= 0) return emptyList()
-        fun use(label: String, l: List<BudgetRow>) = BudgetUse(label, l.sumOf { it.budget }, l.sumOf { it.actual })
-        return listOf(use("全体", rows)) + rows.filter { it.kind.isNotBlank() }.groupBy { it.kind }.map { (k, l) -> use(k, l) }
+    /** 予算がないとき・グループを選んでいるとき（予算は家計全体のもの）は null */
+    fun budgetView(d: MoneyData, today: LocalDate): BudgetView? {
+        if (d.group != null) return null
+        val month = ym(today)
+        val planned = d.budgetRows(month).filter { it.budget > 0 }
+        if (planned.isEmpty()) return null
+        val names = planned.map { it.big }.toSet()
+        return BudgetView(
+            over = planned.filter { it.left < 0 }.sortedBy { it.left },
+            within = planned.filter { it.left >= 0 }.sortedByDescending { it.actual },
+            unplanned = d.expenseByCategory(month).filter { it.first !in names }.map { (k, v) -> BudgetRow(k, "", 0, v) },
+        )
     }
 
     // ───── ひとことの変化 ─────

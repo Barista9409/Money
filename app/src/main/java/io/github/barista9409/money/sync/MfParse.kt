@@ -119,7 +119,8 @@ object MfParse {
         for (table in doc.select("table")) {
             val (head, rows) = headAndRows(table) ?: continue
             // 見出しは前の区切りのものを拾うことがある（ポイントの表が「年金」になっていた）ので、表の作りを先に見る
-            val kind = kindOfBlock(table) ?: kindOf(headingOf(table)) ?: continue
+            // ポイントの表は「ポイント・マイル数」の列で見分ける（実機では囲みの名前でも年金と読まれていた）
+            val kind = if (head.any { it.contains("ポイント") }) "ポイント" else kindOfBlock(table) ?: kindOf(headingOf(table)) ?: continue
             val nameIdx = col(head, "銘柄名", "種類・名称", "名称")
             val valIdx = col(head, "評価額", "残高", "現在価値", "現在の価値")
             val instIdx = col(head, "保有金融機関", "金融機関")

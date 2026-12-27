@@ -29,10 +29,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import io.github.barista9409.money.data.BudgetRow
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.data.Insights
 import io.github.barista9409.money.data.MoneyData
@@ -43,7 +50,7 @@ import java.time.LocalDate
 data class SyncStatus(val lastMfSync: Long, val lastMfResult: String, val lastDataSync: Long, val syncing: Boolean)
 
 /**
- * ホーム：同期の状態 → 今月の予算 → 今月の収支 → 支出の多い項目 → ひとことの変化 → 家計の健康 → 最近の入出金。
+ * ホーム：同期の状態 → 今月の予算 → 項目ごとの予算（明細つき） → 今月の収支 → ひとことの変化 → 家計の健康 → 最近の入出金。
  * 資産総額・資産の内訳・口座は、それぞれのタブにあるので出さない。
  */
 @Composable
@@ -59,18 +66,22 @@ fun HomeScreen(
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 24.dp)) {
         SyncBanner(status, onOpenSettings)
 
-        // 今月の予算と使った額の対比（全体と、変動費・固定費ごと）
-        val budget = remember(d) { Insights.budgetUse(d, today) }
-        budget.firstOrNull()?.let { all ->
-            HeroCard(if (all.left >= 0) "今月の予算の残り" else "今月の予算を超えた額", Yen.yen(kotlin.math.abs(all.left))) {
-                Spacer(Modifier.height(8.dp))
-                budget.forEach { b ->
-                    HeroNote("${b.label}　${Yen.yen(b.used)} ／ 予算 ${Yen.yen(b.budget)}" + if (b.left < 0) "（${Yen.yen(-b.left)} 超え）" else "")
-                    Spacer(Modifier.height(4.dp))
-                    Meter(if (b.budget > 0) b.used.toFloat() / b.budget else if (b.used > 0) 1f else 0f,
-                        if (b.left >= 0) Color.White else Color(0xFFFFB4B4), track = Color.White.copy(alpha = 0.18f))
-                    Spacer(Modifier.height(10.dp))
-                }
+        // 今月の予算（合計。項目ごとの対比は下）
+        val budget = remember(d) { Insights.budgetView(d, today) }
+        if (budget != null) HeroCard(if (budget.left >= 0) "今月の予算の残り" else "今月の予算を超えた額", Yen.yen(kotlin.math.abs(budget.left))) {
+            Spacer(Modifier.height(8.dp))
+            BudgetBar(budget.used, budget.budget, Color.White, over = Color(0xFFFF9C9C), track = Color.White.copy(alpha = 0.18f))
+            Spacer(Modifier.height(6.dp))
+            HeroNote("使った額 ${Yen.yen(budget.used)} ／ 予算 ${Yen.yen(budget.budget)}")
+            if (budget.unplanned.isNotEmpty()) HeroNote("ほかに、予算を決めていない項目 ${Yen.yen(budget.unplanned.sumOf { it.actual })}")
+        }
+
+        // 項目ごとの予算の対比（押すと、その項目の今月の明細）
+        if (budget != null) Section("項目ごとの予算", subtitle = "押すと何に使ったかが出ます。棒の縦線が予算") {
+            Column {
+                BudgetGroup("予算を超えた項目", budget.over, d, today, onOpenCategory)
+                BudgetGroup("予算内の項目", budget.within, d, today, onOpenCategory)
+                BudgetGroup("予算を決めていない項目", budget.unplanned, d, today, onOpenCategory)
             }
         }
 
@@ -80,9 +91,9 @@ fun HomeScreen(
             FlowSummary(f.income, f.expense)
         }
 
-        // 支出の多い項目
+        // 予算と比べられないとき（予算がない・グループを選んでいる）は、支出の多い項目
         val cats = d.expenseByCategory(month)
-        if (cats.isNotEmpty()) Section("今月の支出が多い項目", action = { TextButton(onClick = { onGo("analysis") }) { Text("分析") } }) {
+        if (budget == null && cats.isNotEmpty()) Section("今月の支出が多い項目", action = { TextButton(onClick = { onGo("analysis") }) { Text("分析") } }) {
             Column {
                 val total = cats.sumOf { it.second }
                 cats.take(5).forEach { (k, v) ->
@@ -135,6 +146,46 @@ fun HomeScreen(
         }
 
         Note("マネーフォワード ME のデータ（${d.snapshot} 取得分まで）", Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    }
+}
+
+/** 項目ごとの予算の対比のまとまり。項目を押すと、今月の明細（額の大きい順）を開け閉めする */
+@Composable
+private fun BudgetGroup(title: String, rows: List<BudgetRow>, d: MoneyData, today: LocalDate, onMore: (String, String) -> Unit) {
+    if (rows.isEmpty()) return
+    var open by remember(d) { mutableStateOf<String?>(null) }
+    val month = "%04d-%02d".format(today.year, today.monthValue)
+    Text(title, Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    rows.forEach { r ->
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { open = if (open == r.big) null else r.big }.padding(vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CatIcon(r.big)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.big, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    Text(if (r.budget <= 0) Yen.yen(r.actual) else if (r.left < 0) "${Yen.yen(-r.left)} 超過" else "残り ${Yen.yen(r.left)}",
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (r.budget > 0 && r.left < 0) Bad else MaterialTheme.colorScheme.onSurface)
+                }
+                if (r.budget > 0) {
+                    Spacer(Modifier.height(5.dp))
+                    BudgetBar(r.actual, r.budget, catStyle(r.big).color)
+                    Spacer(Modifier.height(3.dp))
+                    Note("使った額 ${Yen.yen(r.actual)} ／ 予算 ${Yen.yen(r.budget)}")
+                }
+            }
+            Icon(if (open == r.big) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null,
+                Modifier.padding(start = 6.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (open == r.big) Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
+            val list = d.monthTransactions(month).filter { it.big == r.big && it.inTotals && !it.isIncome }.sortedBy { it.amount }
+            if (list.isEmpty()) Note("今月の支出はありません")
+            list.take(8).forEach { TxLine(it, compact = true) }
+            if (list.isNotEmpty()) TextButton(onClick = { onMore(month, r.big) }) { Text(if (list.size > 8) "ほか${list.size - 8}件と推移を見る" else "推移を見る") }
+        }
     }
 }
 

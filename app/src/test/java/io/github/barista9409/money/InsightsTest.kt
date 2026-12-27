@@ -141,16 +141,32 @@ class InsightsTest {
         assertEquals(-10L, c.last().profit)
     }
 
-    @Test fun projectionAndBudgetUse() {
+    @Test fun projectionAndBudgetView() {
         assertEquals(listOf(1_000L, 2_200L), Insights.project(1_000, 100, 0.0, 1))
         val p = Insights.project(1_000_000, 0, 0.05, 2)
         assertEquals(1_102_500.0, p[2].toDouble(), 2.0)
         val d = data(listOf(tx("2026/12/03", "見本スーパー", -30_000), tx("2026/12/05", "見本家賃", -80_000, "住宅", "家賃")),
             budgets = listOf(Budget("食費", "変動費", 52_000), Budget("住宅", "固定費", 80_000)))
-        assertEquals(listOf(Insights.BudgetUse("全体", 132_000, 110_000), Insights.BudgetUse("変動費", 52_000, 30_000), Insights.BudgetUse("固定費", 80_000, 80_000)),
-            Insights.budgetUse(d, today))
-        assertEquals(22_000L, Insights.budgetUse(d, today).first().left)
-        assertTrue(Insights.budgetUse(data(emptyList()), today).isEmpty())
+        val v = Insights.budgetView(d, today)!!
+        assertEquals(listOf("住宅", "食費"), v.within.map { it.big }); assertTrue(v.over.isEmpty()); assertTrue(v.unplanned.isEmpty())
+        assertEquals(22_000L, v.left)
+        // 予算を超えた項目は超えた額の多い順。予算が0円の項目と予算のない項目は合計に入れない
+        val w = Insights.budgetView(d.copy(budgets = listOf(Budget("食費", "変動費", 10_000), Budget("住宅", "固定費", 0))), today)!!
+        assertEquals(listOf("食費"), w.over.map { it.big }); assertEquals(listOf("住宅" to 80_000L), w.unplanned.map { it.big to it.actual })
+        assertEquals(-20_000L, w.left)
+        assertNull(Insights.budgetView(data(emptyList()), today))
+    }
+
+    @Test fun expenseByKind() {
+        val d = data(listOf(tx("2026/12/03", "見本スーパー", -300), tx("2026/12/05", "見本家賃", -800, "住宅", "家賃"), tx("2026/12/06", "見本チャージ", -50, "現金・カード", "電子マネー")),
+            budgets = listOf(Budget("食費", "変動費", 100), Budget("住宅", "固定費", 100)))
+        assertEquals(listOf("変動費" to listOf("食費" to 300L), "固定費" to listOf("住宅" to 800L), "その他" to listOf("現金・カード" to 50L)),
+            Insights.expenseByKind(d, "2026-12"))
+    }
+
+    @Test fun donutLabelsDoNotOverlap() {
+        val y = io.github.barista9409.money.ui.labelCenters(listOf(5f, 8f, 50f, 98f, 99f), 10f, 100f)
+        assertEquals(listOf(5f, 15f, 50f, 85f, 95f), y)
     }
 
     @Test fun highlights() {
@@ -296,7 +312,7 @@ class InsightsTest {
         // 書いて読むと同じ
         val text = G.write(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")))
         assertEquals(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")), G.parse(text))
-        assertTrue(Insights.budgetUse(v, today).isEmpty())
+        assertNull(Insights.budgetView(v, today))
     }
 
     @Test fun manualLoans() {

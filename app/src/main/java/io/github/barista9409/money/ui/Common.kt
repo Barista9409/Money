@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -151,6 +152,19 @@ fun Meter(progress: Float, color: Color, modifier: Modifier = Modifier, height: 
             Modifier.fillMaxWidth(p).height(height.dp).clip(RoundedCornerShape(50))
                 .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.75f), color))),
         )
+    }
+}
+
+/** 予算の棒。予算までを color、超えた分を over の色で塗り、予算の位置に縦線を引く（超えたときは、棒の全体が使った額） */
+@Composable
+fun BudgetBar(used: Long, budget: Long, color: Color, modifier: Modifier = Modifier, over: Color = Bad, height: Int = 8,
+              track: Color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+    if (used <= budget || budget <= 0) { Meter(if (budget > 0) used.toFloat() / budget else 0f, color, modifier, height, track); return }
+    val part = (budget.toFloat() / used).coerceIn(0.02f, 0.98f)
+    Row(modifier.fillMaxWidth().height((height + 6).dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(part).height(height.dp).clip(RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp)).background(color))
+        Box(Modifier.width(3.dp).height((height + 6).dp).background(LocalContentColor.current))
+        Box(Modifier.weight(1f - part).height(height.dp).clip(RoundedCornerShape(topEnd = 50.dp, bottomEnd = 50.dp)).background(over))
     }
 }
 
