@@ -113,8 +113,9 @@ class DataSource(private val context: Context) {
                 accs + tx.filter { it.id.startsWith(Transfers.MAIL_ID) }.map { it.account }.distinct()
                     .filter { n -> accs.none { it.name == n } }.map { Account(it, "カード", null, "") }
             },
-            // マネーフォワードにない負債（手で入れたもの）も足す
+            // メールから作ったカードの利用残高と、マネーフォワードにない負債（手で入れたもの）も足す
             liabilities = text("liabilities.csv")?.let(MoneyData::parseLiabilities).orEmpty() +
+                Transfers.mailDebts(tx, bills, java.time.LocalDate.now()) +
                 text(MoneyData.MANUAL_LIABILITIES)?.let(MoneyData::parseManualLiabilities).orEmpty(),
             budgets = text("budgets.csv")?.let(MoneyData::parseBudgets).orEmpty(),
             holdingHistory = files.keys.filter { it.startsWith(HOLDINGS_HISTORY) }.sorted().map { p ->

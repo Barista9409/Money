@@ -141,21 +141,16 @@ class InsightsTest {
         assertEquals(-10L, c.last().profit)
     }
 
-    @Test fun projectionAndAllowance() {
+    @Test fun projectionAndBudgetUse() {
         assertEquals(listOf(1_000L, 2_200L), Insights.project(1_000, 100, 0.0, 1))
         val p = Insights.project(1_000_000, 0, 0.05, 2)
         assertEquals(1_102_500.0, p[2].toDouble(), 2.0)
         val d = data(listOf(tx("2026/12/03", "見本スーパー", -30_000), tx("2026/12/05", "見本家賃", -80_000, "住宅", "家賃")),
             budgets = listOf(Budget("食費", "変動費", 52_000), Budget("住宅", "固定費", 80_000)))
-        val a = Insights.allowance(d, today)!!
-        // 固定費（家賃）は1日あたりの額に入れない
-        assertEquals(52_000L, a.budget)
-        assertEquals(22_000L, a.left)
-        assertEquals(80_000L, a.fixedBudget)
-        assertEquals(80_000L, a.fixedUsed)
-        assertEquals(22, a.daysLeft)
-        assertEquals(1_000L, a.perDay)
-        assertNull(Insights.allowance(data(emptyList()), today))
+        assertEquals(listOf(Insights.BudgetUse("全体", 132_000, 110_000), Insights.BudgetUse("変動費", 52_000, 30_000), Insights.BudgetUse("固定費", 80_000, 80_000)),
+            Insights.budgetUse(d, today))
+        assertEquals(22_000L, Insights.budgetUse(d, today).first().left)
+        assertTrue(Insights.budgetUse(data(emptyList()), today).isEmpty())
     }
 
     @Test fun highlights() {
@@ -301,7 +296,7 @@ class InsightsTest {
         // 書いて読むと同じ
         val text = G.write(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")))
         assertEquals(mapOf("A" to listOf("見本銀行 太郎", "見本銀行 花子"), "B" to listOf("見本持株WEB")), G.parse(text))
-        assertNull(Insights.allowance(v, today))
+        assertTrue(Insights.budgetUse(v, today).isEmpty())
     }
 
     @Test fun manualLoans() {

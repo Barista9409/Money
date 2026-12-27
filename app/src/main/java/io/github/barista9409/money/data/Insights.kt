@@ -520,27 +520,17 @@ object Insights {
         return out
     }
 
-    // ───── 今月あと使える額 ─────
+    // ───── 今月の予算 ─────
 
-    /**
-     * 今月の変動費（食費・日用品など、日々の使い方で変わる支出）の予算の残りと、今日を含めた残りの日数。
-     * 固定費（住宅・保険・通信費など）は引き落とし日が決まっていて日々の使い方では変わらないので、1日あたりの額には入れず別に持つ
-     */
-    data class Allowance(val budget: Long, val used: Long, val daysLeft: Int, val fixedBudget: Long, val fixedUsed: Long) {
-        val left: Long get() = budget - used
-        val perDay: Long get() = if (daysLeft > 0) left.coerceAtLeast(0) / daysLeft else 0
-    }
+    /** 予算と使った額の対比 */
+    data class BudgetUse(val label: String, val budget: Long, val used: Long) { val left: Long get() = budget - used }
 
-    fun allowance(d: MoneyData, today: LocalDate): Allowance? {
-        if (d.group != null) return null  // 予算は家計全体のもの
-        val rows = d.budgetRows(ym(today))
-        // 区分が「変動費」の予算だけを使う（区分が書かれていなければ全部を変動費とみなす）
-        val variable = rows.filter { it.kind == "変動費" }.ifEmpty { rows.filter { it.kind != "固定費" } }
-        val fixed = rows.filter { it.kind == "固定費" }
-        val budget = variable.sumOf { it.budget }
-        if (budget <= 0) return null
-        return Allowance(budget, variable.sumOf { it.actual }, today.lengthOfMonth() - today.dayOfMonth + 1,
-            fixed.sumOf { it.budget }, fixed.sumOf { it.actual })
+    /** 今月の予算の対比。先頭が全体、そのあとに区分（変動費・固定費）ごと。予算がないとき・グループを選んでいるとき（予算は家計全体のもの）は空 */
+    fun budgetUse(d: MoneyData, today: LocalDate): List<BudgetUse> {
+        val rows = if (d.group != null) emptyList() else d.budgetRows(ym(today))
+        if (rows.sumOf { it.budget } <= 0) return emptyList()
+        fun use(label: String, l: List<BudgetRow>) = BudgetUse(label, l.sumOf { it.budget }, l.sumOf { it.actual })
+        return listOf(use("全体", rows)) + rows.filter { it.kind.isNotBlank() }.groupBy { it.kind }.map { (k, l) -> use(k, l) }
     }
 
     // ───── ひとことの変化 ─────

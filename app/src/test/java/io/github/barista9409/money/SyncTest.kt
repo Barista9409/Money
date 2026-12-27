@@ -201,6 +201,28 @@ class SyncTest {
         assertNull(by["mail:gap:PayPayカード B 太郎:2026-08"])
     }
 
+    @Test fun mailCardDebt() {
+        val text = MfParse.TX_HEADER + "\n" + listOf(
+            "1,2026/10/10,見本ストア,-1000,見本カード A 太郎,未分類,未分類,,0,mail:a0",
+            "1,2026/11/10,見本ストア,-2000,見本カード A 太郎,未分類,未分類,,0,mail:a1",
+            "1,2026/12/10,見本ストア,-300,見本カード A 太郎,未分類,未分類,,0,mail:a2",
+            "0,2026/12/11,計算対象外,-900,見本カード A 太郎,未分類,未分類,,0,mail:a3",
+            "1,2026/11/12,見本カフェ,-500,見本カード B 太郎,未分類,未分類,,0,mail:b1",
+            "1,2026/12/12,見本カフェ,-70,見本カード B 太郎,未分類,未分類,,0,mail:b2",
+            "1,2026/12/13,見本カフェ,-40,見本カード C 太郎,未分類,未分類,,0,c1",
+        ).joinToString("\n")
+        val tx = MoneyData.parseTransactions(text)
+        val bills = Transfers.parseBills("口座,支払日,請求額,ID\n見本カード A 太郎,2026/11/27,1000,mail:x\n見本カード A 太郎,2026/12/28,2100,mail:y")
+        fun debts(l: List<io.github.barista9409.money.data.Tx>, day: String) = Transfers.mailDebts(l, bills, java.time.LocalDate.parse(day)).associate { it.institution to it.balance }
+        // A：11月分の請求 2100（引き落とし前）＋12月の利用 300。B：請求のお知らせがまだなので、先月からの利用の合計。C はメールのカードではない
+        assertEquals(mapOf("見本カード A 太郎" to 2400L, "見本カード B 太郎" to 570L), debts(tx, "2026-12-27"))
+        // 銀行の明細に引き落としが出たら、請求の分は消える
+        val paid = tx + MoneyData.parseTransactions(MfParse.TX_HEADER + "\n1,2026/12/28,見本引き落とし,-2100,見本銀行A 太郎,未分類,未分類,,0,d1")
+        assertEquals(300L, debts(paid, "2026-12-28")["見本カード A 太郎"])
+        // 銀行の明細がなくても、支払日から10日より多くたてば支払い済みとみなす
+        assertEquals(300L, debts(tx, "2027-01-08")["見本カード A 太郎"])
+    }
+
     @Test fun fixesCategories() {
         val text = MfParse.TX_HEADER + "\n" + listOf(
             "1,2026/11/01,購入 見本シヨクドウ,-500,見本カード,現金・カード,電子マネー,,0,a1",

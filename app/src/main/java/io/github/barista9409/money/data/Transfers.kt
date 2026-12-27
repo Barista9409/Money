@@ -32,6 +32,26 @@ object Transfers {
         Bill(r["口座"].orEmpty().trim(), d, a)
     }
 
+    /**
+     * メールから作ったカードの利用残高（まだ引き落とされていない額）＝ 引き落とし前の請求額 ＋ まだ請求に入っていない利用の合計。
+     * 利用は月末で締め、翌月に引き落とされる。請求額のお知らせが来ていない月は、先月までさかのぼって利用の合計で数える。
+     * 銀行の明細に引き落としがあるか、支払日から10日より多くたった請求は、支払い済みとみなす
+     */
+    fun mailDebts(tx: List<Tx>, bills: List<Bill>, today: LocalDate): List<Liability> =
+        tx.groupBy { it.account }.filter { (_, l) -> l.all { it.id.startsWith(MAIL_ID) } }.map { (card, l) ->
+            val mine = bills.filter { it.account == card }.associateBy { it.date }.values
+            val unpaid = mine.filter { b ->
+                !b.date.isBefore(today.minusDays(10)) && tx.none { t ->
+                    t.amount == -b.amount && !t.account.contains("カード") &&
+                        date(t)?.let { kotlin.math.abs(ChronoUnit.DAYS.between(it, b.date)) <= 5 } == true
+                }
+            }.sumOf { it.amount }
+            val billed = mine.maxOfOrNull { it.date.minusMonths(1).toString().take(7) } ?: ""
+            val lastMonth = today.minusMonths(1).toString().take(7)
+            val open = l.filter { it.counted && it.month > billed && it.month >= lastMonth }.sumOf { -it.amount }
+            Liability("$MAIL_ID$card", "クレジットカード利用残高", "ご利用残高", card, unpaid + open)
+        }
+
     /** 証券・暗号資産の口座との入出金らしい内容か（入金と運用の成果を分けるのに使う） */
     fun isInvest(content: String): Boolean = INVEST.containsMatchIn(content)
 

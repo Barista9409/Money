@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.barista9409.money.data.Insights
 import io.github.barista9409.money.data.MoneyData
@@ -47,9 +43,9 @@ import java.time.LocalDate
 data class SyncStatus(val lastMfSync: Long, val lastMfResult: String, val lastDataSync: Long, val syncing: Boolean)
 
 /**
- * ホーム：今月あと使える額 → 同期の状態 → ひとことの変化 → 資産総額 → 家計の健康 → 今月の収支 → 支出の多い項目 → 最近の入出金 → 資産の内訳 → 口座。
+ * ホーム：同期の状態 → 今月の予算 → 今月の収支 → 支出の多い項目 → ひとことの変化 → 家計の健康 → 最近の入出金。
+ * 資産総額・資産の内訳・口座は、それぞれのタブにあるので出さない。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     d: MoneyData,
@@ -63,19 +59,35 @@ fun HomeScreen(
     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 24.dp)) {
         SyncBanner(status, onOpenSettings)
 
-        // 今月あと使える額（予算の残り ÷ 残りの日数）
-        val allow = remember(d) { Insights.allowance(d, today) }
-        val last = d.latest
-        if (allow != null) {
-            HeroCard("今日から使える額（1日あたり・変動費）", Yen.yen(allow.perDay)) {
+        // 今月の予算と使った額の対比（全体と、変動費・固定費ごと）
+        val budget = remember(d) { Insights.budgetUse(d, today) }
+        budget.firstOrNull()?.let { all ->
+            HeroCard(if (all.left >= 0) "今月の予算の残り" else "今月の予算を超えた額", Yen.yen(kotlin.math.abs(all.left))) {
                 Spacer(Modifier.height(8.dp))
-                HeroNote(if (allow.left >= 0) "変動費の予算の残り ${Yen.yen(allow.left)}・あと${allow.daysLeft}日" else "変動費の予算を ${Yen.yen(-allow.left)} 超えています")
-                Spacer(Modifier.height(10.dp))
-                Meter(allow.used.toFloat() / allow.budget, if (allow.left >= 0) Color.White else Color(0xFFFFB4B4),
-                    track = Color.White.copy(alpha = 0.18f))
-                Spacer(Modifier.height(4.dp))
-                HeroNote("食費・日用品などに使った額 ${Yen.yen(allow.used)} ／ 予算 ${Yen.yen(allow.budget)}")
-                if (allow.fixedBudget > 0) HeroNote("固定費（住宅・保険など）は別：予算 ${Yen.yen(allow.fixedBudget)}・今月の支払い ${Yen.yen(allow.fixedUsed)}")
+                budget.forEach { b ->
+                    HeroNote("${b.label}　${Yen.yen(b.used)} ／ 予算 ${Yen.yen(b.budget)}" + if (b.left < 0) "（${Yen.yen(-b.left)} 超え）" else "")
+                    Spacer(Modifier.height(4.dp))
+                    Meter(if (b.budget > 0) b.used.toFloat() / b.budget else if (b.used > 0) 1f else 0f,
+                        if (b.left >= 0) Color.White else Color(0xFFFFB4B4), track = Color.White.copy(alpha = 0.18f))
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+        }
+
+        // 今月の収支
+        val f = d.monthFlow(month)
+        Section("今月の収支", subtitle = monthLabel(month), action = { TextButton(onClick = { onGo("tx") }) { Text("入出金") } }) {
+            FlowSummary(f.income, f.expense)
+        }
+
+        // 支出の多い項目
+        val cats = d.expenseByCategory(month)
+        if (cats.isNotEmpty()) Section("今月の支出が多い項目", action = { TextButton(onClick = { onGo("analysis") }) { Text("分析") } }) {
+            Column {
+                val total = cats.sumOf { it.second }
+                cats.take(5).forEach { (k, v) ->
+                    ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { onOpenCategory(month, k) })
+                }
             }
         }
 
@@ -94,24 +106,6 @@ fun HomeScreen(
                         Text(h.text, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            }
-        }
-
-        // 資産総額
-        HeroCard("資産総額", last?.let { Yen.yen(it.total) } ?: "—", brush = money.heroSoft) {
-            Spacer(Modifier.height(8.dp))
-            val day = d.previousDay(); val mon = d.previousMonthEnd()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (last != null && day != null) (last.total - day.total).let { HeroChip("前日比", Yen.signed(it), it >= 0) }
-                if (last != null && mon != null) (last.total - mon.total).let { HeroChip("前月末比", Yen.signed(it), it >= 0) }
-            }
-            Spacer(Modifier.height(10.dp))
-            HeroNote("負債 ${Yen.yen(d.totalDebt)}　純資産 ${Yen.yen(d.netWorth)}")
-            last?.let { HeroNote("${it.date} 時点") }
-            Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).clickable { onGo("assets") }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("資産の内訳を見る", style = MaterialTheme.typography.labelLarge)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp))
             }
         }
 
@@ -135,52 +129,11 @@ fun HomeScreen(
             }
         }
 
-        // 今月の収支
-        val f = d.monthFlow(month)
-        Section("今月の収支", subtitle = monthLabel(month), action = { TextButton(onClick = { onGo("tx") }) { Text("入出金") } }) {
-            FlowSummary(f.income, f.expense)
-        }
-
-        // 支出の多い項目
-        val cats = d.expenseByCategory(month)
-        if (cats.isNotEmpty()) Section("今月の支出が多い項目", action = { TextButton(onClick = { onGo("analysis") }) { Text("分析") } }) {
-            Column {
-                val total = cats.sumOf { it.second }
-                cats.take(5).forEach { (k, v) ->
-                    ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { onOpenCategory(month, k) })
-                }
-            }
-        }
-
         // 最近の入出金
         Section("最近の入出金", action = { TextButton(onClick = { onGo("tx") }) { Text("すべて") } }) {
             Column { d.transactions.take(6).forEach { TxLine(it, compact = true) } }
         }
 
-        // 資産の内訳（種類別）
-        Section("資産の内訳", action = { TextButton(onClick = { onGo("assets") }) { Text("資産") } }) {
-            Column {
-                val kinds = d.holdingsByKind
-                val total = kinds.sumOf { it.second }
-                kinds.forEach { (k, v) -> ShareRow(k, v, total, kindColor(k)) }
-            }
-        }
-
-        // 口座（種別ごとの合計）
-        Section("口座", action = { TextButton(onClick = { onGo("assets") }) { Text("一覧") } }) {
-            Column {
-                d.accountGroups.forEach { (type, list) ->
-                    val sum = list.sumOf { it.balance ?: 0L }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(type, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.width(6.dp))
-                        Badge("${list.size}", MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.weight(1f))
-                        Text(if (type == "カード") "—" else Yen.yen(sum), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
         Note("マネーフォワード ME のデータ（${d.snapshot} 取得分まで）", Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
     }
 }
