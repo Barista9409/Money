@@ -253,8 +253,9 @@ data class MoneyData(
          * 手で直した判定のファイルに1件足す（同じ ID の行は置き換える）。toTransfer が true なら振替にする、false なら振替をはずす
          */
         fun addManualCorrection(current: String?, t: Tx, toTransfer: Boolean): String {
-            val rows = current?.let { Csv.parse(it).drop(1) }.orEmpty().filter { it.firstOrNull() != t.id && it.any { c -> c.isNotBlank() } }
-            val row = listOf(t.id, if (toTransfer) "振替" else NOT_TRANSFER, if (toTransfer) "手で振替にした" else "手で振替をはずした",
+            val id = Business.originalId(t.id)
+            val rows = current?.let { Csv.parse(it).drop(1) }.orEmpty().filter { it.firstOrNull() != id && it.any { c -> c.isNotBlank() } }
+            val row = listOf(id, if (toTransfer) "振替" else NOT_TRANSFER, if (toTransfer) "手で振替にした" else "手で振替をはずした",
                 t.date, t.content, t.amount.toString(), t.account)
             return MANUAL_HEADER + "\n" + Csv.write(rows + listOf(row))
         }

@@ -3,6 +3,7 @@ package io.github.barista9409.money
 import io.github.barista9409.money.data.AccountView
 import io.github.barista9409.money.data.Account
 import io.github.barista9409.money.data.Budget
+import io.github.barista9409.money.data.Business
 import io.github.barista9409.money.data.Holding
 import io.github.barista9409.money.data.HistoryPoint
 import io.github.barista9409.money.data.Insights
@@ -366,5 +367,31 @@ class InsightsTest {
         val h = listOf(HistoryPoint("2026-10", true, 0, mapOf("年金" to 10)), HistoryPoint("2026-11", true, 0, mapOf("年金" to 20)),
             HistoryPoint("2026-12", true, 0, mapOf("年金" to 99)), HistoryPoint("2026-12-01", false, 0, mapOf("年金" to 21)))
         assertEquals(listOf("2026-10-31" to 10L, "2026-11-30" to 20L, "2026-12-01" to 21L), AccountView.pensionTotal(data(emptyList(), history = h)))
+    }
+
+    @Test fun businessIsSeparatedFromHousehold() {
+        val src = listOf(
+            tx("2026/12/01", "見本文具", -1_000, "日用品", "日用品"),
+            tx("2026/12/02", "見本商店", -5_000, "日用品", "日用品"),
+            tx("2026/12/03", "見本振込", -700, "その他", "事業経費"),
+            tx("2026/12/04", "見本電車", -300, "その他", "事業経費"),
+            tx("2026/12/05", "見本スーパー", -2_000),
+        )
+        val csv = "ID,事業費,科目\n${src[0].id},1000,消耗品費\n${src[1].id},4000,材料費\n${src[2].id},0,事業主貸\n"
+        val t = Business.apply(src, csv)
+        // 1つの明細に両方が入っているときは分ける。合計は変わらない
+        assertEquals(6, t.size)
+        assertEquals(src.sumOf { it.amount }, t.sumOf { it.amount })
+        assertEquals(t.size, t.map { it.id }.distinct().size)
+        assertTrue(t.any { it.id != src[1].id && Business.originalId(it.id) == src[1].id && it.big == "日用品" && it.amount == -1_000L })
+        val d = data(t, budgets = listOf(Budget("日用品", "変動費", 3_000)))
+        assertEquals(listOf("材料費" to 4_000L, "消耗品費" to 1_000L, "その他" to 300L), d.midBreakdown("2026-12", Business.BIG))
+        // 家計費の内訳と予算には事業費を入れない
+        assertEquals(3_700L, Insights.expenseByKind(d, "2026-12").sumOf { (_, l) -> l.sumOf { it.second } })
+        val b = Insights.budgetView(d, today)!!
+        assertEquals(1_000L, b.used)
+        assertFalse(b.unplanned.any { it.big == Business.BIG })
+        // ファイルがなければ、マネーフォワードの「事業経費」だけを事業費にする
+        assertEquals(1_000L, -Business.apply(src, null).filter { it.big == Business.BIG }.sumOf { it.amount })
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,7 @@ fun catStyle(big: String): CatStyle = when (big) {
     "税・社会保障" -> CatStyle(Icons.Default.AccountBalance, Color(0xFFB08B6E))
     "保険" -> CatStyle(Icons.Default.Shield, Color(0xFF4FD1E0))
     "収入" -> CatStyle(Icons.Default.Payments, Color(0xFF2FC79A))
+    "事業費" -> CatStyle(Icons.Default.Work, Color(0xFFE0A458))
     "その他" -> CatStyle(Icons.Default.MoreHoriz, Color(0xFF9AA8BE))
     "未分類" -> CatStyle(Icons.Default.HelpOutline, Color(0xFFA9B1C2))
     else -> CatStyle(Icons.Default.SwapHoriz, Color(0xFF9AA3B5))

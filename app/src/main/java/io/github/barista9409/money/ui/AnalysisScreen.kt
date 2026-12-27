@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import io.github.barista9409.money.data.Business
 import io.github.barista9409.money.data.Insights
 import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.MonthFlow
@@ -58,64 +59,132 @@ fun AnalysisScreen(d: MoneyData, startMonth: String?, startCat: String?) {
 /** 変動費・固定費・その他の色 */
 private fun kindTone(kind: String): Color = when (kind) { "固定費" -> seriesColor(1); "変動費" -> seriesColor(3); else -> seriesColor(11) }
 
+/** 支出の内訳で見る範囲 */
+private const val HOUSE = "家計費"
+private const val ALL = "すべて"
+
+/** 支出の内訳。家計費（変動費・固定費・その他）、事業費（科目ごと）、その両方のどれかを選んで見る */
 @Composable
 private fun Breakdown(d: MoneyData, startMonth: String?, startCat: String?) {
     val defaultMonth = d.months.getOrNull(d.months.size - 2) ?: d.months.lastOrNull() ?: ""
     var month by remember(d, startMonth) { mutableStateOf(startMonth ?: defaultMonth) }
-    var open by remember(d, startCat) { mutableStateOf(startCat) }
+    var scope by rememberSaveable(startMonth, startCat) { mutableStateOf(if (startCat == Business.BIG) Business.BIG else HOUSE) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        MonthSwitcher(month, d.months) { month = it; open = null }
-        // 変動費・固定費・その他（予算の区分）で分けて見る。kind が空なら全部
-        val kinds = remember(d, month) { Insights.expenseByKind(d, month) }
-        var pick by rememberSaveable(startMonth, startCat) { mutableStateOf("") }
-        val kind = pick.takeIf { p -> kinds.any { it.first == p } }.orEmpty()
-        val groups = kinds.filter { kind.isEmpty() || it.first == kind }
-        val cats = groups.flatMap { it.second }.sortedByDescending { it.second }
-        val total = cats.sumOf { it.second }
-        // 「すべて」では3つの区分にまとめ、押すと中の項目を開く（最初は閉じておく。ホームから項目を選んで来たときは、その区分を開く）
-        val grouped = kind.isEmpty() && kinds.size > 1
-        var openKinds by remember(d, startMonth, startCat) {
-            mutableStateOf(setOfNotNull(kinds.firstOrNull { (_, l) -> l.any { it.first == startCat } }?.first))
+        MonthSwitcher(month, d.months) { month = it }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+            Chips(scope, listOf(HOUSE to HOUSE, Business.BIG to Business.BIG, ALL to ALL)) { scope = it }
         }
-        Section((kind.ifEmpty { "支出" }) + " ${Yen.yen(total)}", subtitle = "円グラフや項目を押すと詳しく") {
-            Column {
-                if (kinds.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    Chips(kind, listOf("" to "すべて") + kinds.map { it.first to it.first }) { pick = it; open = null }
+        when (scope) {
+            HOUSE -> HouseBreakdown(d, month, startMonth, startCat)
+            Business.BIG -> BusinessBreakdown(d, month)
+            else -> AllBreakdown(d, month) { scope = it }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** 家計費と事業費の金額と割合。押すと、それぞれの内訳へ */
+@Composable
+private fun AllBreakdown(d: MoneyData, month: String, onPick: (String) -> Unit) {
+    val house = remember(d, month) { Insights.expenseByKind(d, month) }
+    val biz = remember(d, month) { d.midBreakdown(month, Business.BIG) }
+    val items = listOf(HOUSE to house.sumOf { (_, l) -> l.sumOf { it.second } }, Business.BIG to biz.sumOf { it.second }).filter { it.second > 0 }
+    val total = items.sumOf { it.second }
+    val houseColor = seriesColor(0)
+    val color = { k: String -> if (k == HOUSE) houseColor else catStyle(k).color }
+    Section("支出 ${Yen.yen(total)}", subtitle = "押すと内訳が出ます") {
+        Column {
+            Donut(items, showAmount = true, colorOf = { _, k -> color(k) })
+            Spacer(Modifier.height(8.dp))
+            items.forEach { (k, v) ->
+                val names = if (k == HOUSE) house.map { it.first } else biz.map { it.first }
+                ShareRow(k, v, total, color(k), leading = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "内訳を見る", tint = color(k)) },
+                    onClick = { onPick(k) }, sub = names.take(3).joinToString("・") + if (names.size > 3) " など${names.size}項目" else "")
+            }
+        }
+    }
+}
+
+/** 事業費を科目ごとに。押すと明細 */
+@Composable
+private fun BusinessBreakdown(d: MoneyData, month: String) {
+    val items = remember(d, month) { d.midBreakdown(month, Business.BIG) }
+    var open by remember(d, month) { mutableStateOf<String?>(null) }
+    val total = items.sumOf { it.second }
+    Section("事業費 ${Yen.yen(total)}", subtitle = "家計の口座から払った、事業の経費") {
+        Column {
+            if (items.isEmpty()) Note("この月の事業費はありません") else Donut(items)
+            Spacer(Modifier.height(8.dp))
+            items.forEachIndexed { i, (k, v) ->
+                ShareRow(k, v, total, seriesColor(i), onClick = { open = if (open == k) null else k })
+                if (open == k) Column(Modifier.padding(start = 20.dp, bottom = 8.dp)) {
+                    d.monthTransactions(month).filter { it.big == Business.BIG && it.mid == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
                 }
-                if (grouped) Donut(kinds.map { (g, l) -> g to l.sumOf { it.second } }, showAmount = true, colorOf = { _, g -> kindTone(g) })
-                else Donut(cats, colorOf = { _, k -> catStyle(k).color })
-                Spacer(Modifier.height(8.dp))
-                groups.forEach { (g, list) ->
-                    val isOpen = !grouped || g in openKinds
-                    if (grouped) ShareRow(g, list.sumOf { it.second }, total, kindTone(g), leading = {
-                        Icon(if (isOpen) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (isOpen) "閉じる" else "開く", tint = kindTone(g))
-                    }, onClick = { openKinds = if (isOpen) openKinds - g else openKinds + g }, sub = list.take(3).joinToString("・") { it.first } + if (list.size > 3) " など${list.size}項目" else "")
-                    if (isOpen) list.forEach { (k, v) ->
-                        ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k })
-                        if (open == k) {
-                            Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
-                                d.midBreakdown(month, k).forEach { (mid, mv) ->
-                                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                                        Text(mid, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                        Text(Yen.yen(mv), style = MaterialTheme.typography.bodySmall)
-                                    }
+            }
+            TrendBars(d, Business.BIG)
+        }
+    }
+}
+
+/** 項目の月別の推移（1年・2年・全期間） */
+@Composable
+private fun TrendBars(d: MoneyData, big: String) {
+    var span by remember(big) { mutableIntStateOf(24) }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${big}の月別の推移", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Chips(span, listOf(12 to "1年", 24 to "2年", 0 to "全期間")) { span = it }
+    }
+    val t = d.categoryTrend(big).let { if (span == 0) it else it.takeLast(span) }
+    Bars(t.map { it.first }, t.map { it.second }, aName = big, aColor = catStyle(big).color)
+}
+
+/** 家計費（事業費を除く支出） */
+@Composable
+private fun HouseBreakdown(d: MoneyData, month: String, startMonth: String?, startCat: String?) {
+    var open by remember(d, startCat, month) { mutableStateOf(startCat.takeIf { startMonth == null || month == startMonth }) }
+    // 変動費・固定費・その他（予算の区分）で分けて見る。kind が空なら全部
+    val kinds = remember(d, month) { Insights.expenseByKind(d, month) }
+    var pick by rememberSaveable(startMonth, startCat) { mutableStateOf("") }
+    val kind = pick.takeIf { p -> kinds.any { it.first == p } }.orEmpty()
+    val groups = kinds.filter { kind.isEmpty() || it.first == kind }
+    val cats = groups.flatMap { it.second }.sortedByDescending { it.second }
+    val total = cats.sumOf { it.second }
+    // 「まとめ」では3つの区分にまとめ、押すと中の項目を開く（最初は閉じておく。ホームから項目を選んで来たときは、その区分を開く）
+    val grouped = kind.isEmpty() && kinds.size > 1
+    var openKinds by remember(d, startMonth, startCat) {
+        mutableStateOf(setOfNotNull(kinds.firstOrNull { (_, l) -> l.any { it.first == startCat } }?.first))
+    }
+    Section((kind.ifEmpty { HOUSE }) + " ${Yen.yen(total)}", subtitle = "円グラフや項目を押すと詳しく") {
+        Column {
+            if (kinds.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Chips(kind, listOf("" to "まとめ") + kinds.map { it.first to it.first }) { pick = it; open = null }
+            }
+            if (grouped) Donut(kinds.map { (g, l) -> g to l.sumOf { it.second } }, showAmount = true, colorOf = { _, g -> kindTone(g) })
+            else Donut(cats, colorOf = { _, k -> catStyle(k).color })
+            Spacer(Modifier.height(8.dp))
+            groups.forEach { (g, list) ->
+                val isOpen = !grouped || g in openKinds
+                if (grouped) ShareRow(g, list.sumOf { it.second }, total, kindTone(g), leading = {
+                    Icon(if (isOpen) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (isOpen) "閉じる" else "開く", tint = kindTone(g))
+                }, onClick = { openKinds = if (isOpen) openKinds - g else openKinds + g }, sub = list.take(3).joinToString("・") { it.first } + if (list.size > 3) " など${list.size}項目" else "")
+                if (isOpen) list.forEach { (k, v) ->
+                    ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k })
+                    if (open == k) {
+                        Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
+                            d.midBreakdown(month, k).forEach { (mid, mv) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text(mid, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    Text(Yen.yen(mv), style = MaterialTheme.typography.bodySmall)
                                 }
-                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                d.monthTransactions(month).filter { it.big == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
-                                var span by remember(k) { mutableIntStateOf(24) }
-                                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${k}の月別の推移", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                                    Chips(span, listOf(12 to "1年", 24 to "2年", 0 to "全期間")) { span = it }
-                                }
-                                val t = d.categoryTrend(k).let { if (span == 0) it else it.takeLast(span) }
-                                Bars(t.map { it.first }, t.map { it.second }, aName = k, aColor = catStyle(k).color)
                             }
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            d.monthTransactions(month).filter { it.big == k && it.inTotals && !it.isIncome }.forEach { TxLine(it, compact = true) }
+                            TrendBars(d, k)
                         }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -186,7 +255,7 @@ private fun ExpenseMixSection(d: MoneyData, span: Int) {
     val fixedC = MaterialTheme.colorScheme.secondary
     val varC = money.expense
     val otherC = MaterialTheme.colorScheme.outline
-    Section("固定費と変動費の推移", subtitle = "予算の区分（固定費・変動費）で分けた支出。その他は現金・カード、特別な支出など") {
+    Section("固定費と変動費の推移", subtitle = "予算の区分（固定費・変動費）で分けた支出。その他は現金・カード、特別な支出、事業費など") {
         Column {
             StackedBars(mix.map { it.month }, listOf(mix.map { it.fixed }, mix.map { it.variable }, mix.map { it.other }),
                 listOf("固定費", "変動費", "その他"), listOf(fixedC, varC, otherC),

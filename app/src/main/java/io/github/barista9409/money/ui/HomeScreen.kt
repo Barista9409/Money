@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import io.github.barista9409.money.data.BudgetRow
+import io.github.barista9409.money.data.Business
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +89,11 @@ fun HomeScreen(
         // 今月の収支
         val f = d.monthFlow(month)
         Section("今月の収支", subtitle = monthLabel(month), action = { TextButton(onClick = { onGo("tx") }) { Text("入出金") } }) {
-            FlowSummary(f.income, f.expense)
+            Column {
+                FlowSummary(f.income, f.expense)
+                val biz = d.midBreakdown(month, Business.BIG).sumOf { it.second }
+                if (biz > 0) Note("支出のうち 家計費 ${Yen.yen(f.expense - biz)}・事業費 ${Yen.yen(biz)}", Modifier.padding(top = 8.dp))
+            }
         }
 
         // 予算と比べられないとき（予算がない・グループを選んでいる）は、支出の多い項目

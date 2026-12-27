@@ -311,10 +311,10 @@ object Insights {
 
     val EXPENSE_KINDS = listOf("変動費", "固定費", "その他")
 
-    /** その月の大項目ごとの支出を、予算の区分（変動費・固定費）で分けたもの。区分のない項目は「その他」。支出のない区分は出さない */
+    /** その月の家計費（事業費を除く支出）を大項目ごとに、予算の区分（変動費・固定費）で分けたもの。区分のない項目は「その他」。支出のない区分は出さない */
     fun expenseByKind(d: MoneyData, month: String): List<Pair<String, List<Pair<String, Long>>>> {
         val kindOf = d.budgets.associate { it.big to it.kind }
-        val by = d.expenseByCategory(month).groupBy { (k, _) -> kindOf[k].takeIf { it in EXPENSE_KINDS } ?: "その他" }
+        val by = d.expenseByCategory(month).filter { it.first != Business.BIG }.groupBy { (k, _) -> kindOf[k].takeIf { it in EXPENSE_KINDS } ?: "その他" }
         return EXPENSE_KINDS.mapNotNull { k -> by[k]?.let { k to it } }
     }
 
@@ -533,7 +533,7 @@ object Insights {
 
     /**
      * 今月の予算の対比。over は予算を超えた項目（超えた額の多い順）、within は予算内の項目（使った額の多い順）、
-     * unplanned は予算を決めていない（0円を含む）のに支出のある項目（多い順。budget は 0）。
+     * unplanned は予算を決めていない（0円を含む）のに支出のある項目（多い順。budget は 0。事業費は家計ではないので入れない）。
      * budget・used は予算のある項目だけの合計
      */
     data class BudgetView(val over: List<BudgetRow>, val within: List<BudgetRow>, val unplanned: List<BudgetRow>) {
@@ -552,7 +552,7 @@ object Insights {
         return BudgetView(
             over = planned.filter { it.left < 0 }.sortedBy { it.left },
             within = planned.filter { it.left >= 0 }.sortedByDescending { it.actual },
-            unplanned = d.expenseByCategory(month).filter { it.first !in names }.map { (k, v) -> BudgetRow(k, "", 0, v) },
+            unplanned = d.expenseByCategory(month).filter { it.first !in names && it.first != Business.BIG }.map { (k, v) -> BudgetRow(k, "", 0, v) },
         )
     }
 
