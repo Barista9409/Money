@@ -66,7 +66,7 @@ fun TxScreen(d: MoneyData, account: String?, onAccountChange: (String?) -> Unit,
                     query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "消す") } },
-                    placeholder = { Text("内容・メモ・口座で検索") },
+                    placeholder = { Text("内容・品名・口座で検索") },
                     shape = RoundedCornerShape(50),
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -112,6 +112,7 @@ fun TxScreen(d: MoneyData, account: String?, onAccountChange: (String?) -> Unit,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${t.date}　${t.content}", style = MaterialTheme.typography.bodyMedium)
+                    if (t.item.isNotBlank()) Text("品名：${t.item}", style = MaterialTheme.typography.bodySmall)
                     Text("${Yen.signed(t.amount)}円・${t.account}", style = MaterialTheme.typography.bodySmall)
                     if (t.transfer && t.note.isNotBlank()) Note("今の判定：${t.note}")
                     Note(
@@ -162,11 +163,11 @@ fun TxLine(t: Tx, compact: Boolean = false, onLongClick: (() -> Unit)? = null) {
         CatIcon(t.big, if (compact) 32 else 36)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.content, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            Text(t.item.ifBlank { t.content }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = if (muted) dim else MaterialTheme.colorScheme.onSurface)
             Text(
                 listOfNotNull(
-                    if (compact) t.date.drop(5) else null, "${t.big}・${t.mid}", t.account,
+                    if (compact) t.date.drop(5) else null, "${t.big}・${t.mid}", if (t.item.isNotBlank()) t.content else null, t.account,
                     t.memo.takeIf { it.isNotBlank() }, if (t.transfer) t.note.takeIf { it.isNotBlank() } else null, if (!t.counted) "計算対象外" else null,
                 ).joinToString("　"),
                 style = MaterialTheme.typography.labelSmall, color = dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

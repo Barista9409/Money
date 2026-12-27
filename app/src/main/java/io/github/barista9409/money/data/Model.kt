@@ -23,6 +23,8 @@ data class Tx(
     val id: String,
     /** アプリが振替と判定したときの理由（corrections/transfers.csv から） */
     val note: String = "",
+    /** 買った物の品名（corrections/items.csv から。分からなければ空） */
+    val item: String = "",
 ) {
     val month: String get() = date.take(7).replace('/', '-')
     /** 集計に入る（計算対象で、振替でない） */
@@ -157,7 +159,7 @@ data class MoneyData(
             (year == null || t.date.startsWith(year)) &&
                 (big == null || t.big == big) &&
                 (account == null || t.account == account) &&
-                (q.isEmpty() || Text.normalize(t.content + " " + t.memo + " " + t.account + " " + t.mid).contains(q))
+                (q.isEmpty() || Text.normalize(t.content + " " + t.item + " " + t.memo + " " + t.account + " " + t.mid).contains(q))
         }
     }
 

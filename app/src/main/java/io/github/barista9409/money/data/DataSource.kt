@@ -52,7 +52,7 @@ class DataSource(private val context: Context) {
         val snapshot = latestSnapshot(all.keys) ?: throw IllegalStateException("$repo に moneyforward/<日付>/asset_history.csv が見つかりません")
         val files = overlay(all).toMutableMap()
         // 振替の判定（取得日によらない）も一緒に受け取る
-        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, CATEGORIES, Business.FILE, Plans.FILE, Groups.FILE, MoneyData.MANUAL_LIABILITIES)) all[p]?.let { files[p] = it }
+        for (p in listOf(CORRECTIONS, FAMILY, MANUAL, CATEGORIES, Items.FILE, Business.FILE, Plans.FILE, Groups.FILE, MoneyData.MANUAL_LIABILITIES)) all[p]?.let { files[p] = it }
         // メールの利用速報から作ったカードの明細（取得日によらない）
         for ((p, sha) in all) if (isMailFile(p)) files[p] = sha
         // 取得日ごとの保有資産（値動きを見るため。小さいので全部受け取る）
@@ -100,6 +100,7 @@ class DataSource(private val context: Context) {
             .let { MoneyData.applyCorrections(it, text(CORRECTIONS)) }
             .let { MoneyData.applyCorrections(it, text(MANUAL)) }
             .let { Categories.apply(it, Categories.parseRules(text(CATEGORIES))) }
+            .let { Items.apply(it, text(Items.FILE)) }
             .let { Business.apply(it, text(Business.FILE)) }
             .sortedWith(compareByDescending<Tx> { it.date }.thenBy { it.id })
         return MoneyData(

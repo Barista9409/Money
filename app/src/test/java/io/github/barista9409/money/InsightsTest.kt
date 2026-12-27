@@ -7,6 +7,7 @@ import io.github.barista9409.money.data.Business
 import io.github.barista9409.money.data.Holding
 import io.github.barista9409.money.data.HistoryPoint
 import io.github.barista9409.money.data.Insights
+import io.github.barista9409.money.data.Items
 import io.github.barista9409.money.data.Liability
 import io.github.barista9409.money.data.MoneyData
 import io.github.barista9409.money.data.Tx
@@ -393,5 +394,20 @@ class InsightsTest {
         assertFalse(b.unplanned.any { it.big == Business.BIG })
         // ファイルがなければ、マネーフォワードの「事業経費」だけを事業費にする
         assertEquals(1_000L, -Business.apply(src, null).filter { it.big == Business.BIG }.sumOf { it.amount })
+    }
+
+    @Test fun itemNamesAndCategories() {
+        val src = listOf(
+            tx("2026/12/01", "見本通販", -1_000, "教養・教育", "書籍"),
+            tx("2026/12/02", "見本通販", -2_000, "教養・教育", "書籍"),
+            tx("2026/12/03", "見本通販", -3_000, "教養・教育", "書籍"),
+        )
+        val csv = "ID,大項目,中項目,品名\n${src[0].id},日用品,日用品,\"見本シャンプー, 詰め替え\"\n${src[1].id},,,見本の本\n"
+        val t = Items.apply(src, csv)
+        assertEquals(listOf("日用品", "教養・教育", "教養・教育"), t.map { it.big })
+        assertEquals(listOf("見本シャンプー, 詰め替え", "見本の本", ""), t.map { it.item })
+        assertEquals(src, Items.apply(src, null))
+        // 品名でも探せる
+        assertEquals(1, data(t).search("しゃんぷー", null, null, null).size)
     }
 }
