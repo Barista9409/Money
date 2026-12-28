@@ -487,11 +487,12 @@ object Insights {
     // ───── 今月の予算 ─────
 
     /**
-     * 今月の予算の対比。over は予算を超えた項目（超えた額の多い順）、within は予算内の項目（使った額の多い順）、
+     * 今月の予算の対比。月の途中で減らせる変動費と、動かしにくい固定費（fixed）を分ける。over は変動費のうち予算を超えた項目（超えた額の多い順）、within は予算内の項目（使った額の多い順）、
+     * fixed は固定費の項目（使った額の多い順）、
      * unplanned は予算を決めていない（0円を含む）のに支出のある項目（多い順。budget は 0。事業費は家計ではないので入れない）。
-     * budget・used は予算のある項目だけの合計
+     * budget・used・left は変動費だけの合計
      */
-    data class BudgetView(val over: List<BudgetRow>, val within: List<BudgetRow>, val unplanned: List<BudgetRow>) {
+    data class BudgetView(val over: List<BudgetRow>, val within: List<BudgetRow>, val fixed: List<BudgetRow>, val unplanned: List<BudgetRow>) {
         val budget: Long get() = (over + within).sumOf { it.budget }
         val used: Long get() = (over + within).sumOf { it.actual }
         val left: Long get() = budget - used
@@ -504,9 +505,11 @@ object Insights {
         val planned = d.budgetRows(month).filter { it.budget > 0 }
         if (planned.isEmpty()) return null
         val names = planned.map { it.big }.toSet()
+        val (fixed, variable) = planned.partition { it.kind == "固定費" }
         return BudgetView(
-            over = planned.filter { it.left < 0 }.sortedBy { it.left },
-            within = planned.filter { it.left >= 0 }.sortedByDescending { it.actual },
+            over = variable.filter { it.left < 0 }.sortedBy { it.left },
+            within = variable.filter { it.left >= 0 }.sortedByDescending { it.actual },
+            fixed = fixed.sortedByDescending { it.actual },
             unplanned = d.expenseByCategory(month).filter { it.first !in names && it.first != Business.BIG }.map { (k, v) -> BudgetRow(k, "", 0, v) },
         )
     }

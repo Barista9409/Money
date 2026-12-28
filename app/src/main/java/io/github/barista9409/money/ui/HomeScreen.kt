@@ -72,24 +72,25 @@ fun HomeScreen(
         val trouble = status.syncing || status.lastMfResult.startsWith("失敗") || status.lastMfSync <= 0
         if (trouble) SyncBanner(status, onOpenSettings)
 
-        // 今月の予算と実績（合計。項目ごとは下の表）
+        // 今月あと使える額。固定費は月の途中で動かせないので入れない（項目ごとは下の表）
         val budget = remember(d) { Insights.budgetView(d, today) }
-        if (budget != null) HeroCard("今月の予算の残り", (if (budget.left < 0) "−" else "") + Yen.yen(abs(budget.left))) {
+        if (budget != null && budget.budget > 0) HeroCard("今月の変動費の残り", (if (budget.left < 0) "−" else "") + Yen.yen(abs(budget.left))) {
             Spacer(Modifier.height(10.dp))
             val max = maxOf(budget.budget, budget.used, 1L).toFloat()
             HeroBar("予算", budget.budget, max, Color.White.copy(alpha = 0.55f))
             HeroBar("実績", budget.used, max, if (budget.left >= 0) Color.White else Color(0xFFFF9C9C))
             Spacer(Modifier.height(6.dp))
-            HeroNote("予算の${Insights.pct(budget.used.toDouble() / budget.budget)}を使いました")
+            HeroNote("予算の${Insights.pct(budget.used.toDouble() / budget.budget)}を使いました（固定費は入れていません）")
         }
 
         // 項目ごとの予算と実績（押すと、その項目の今月の明細）
         if (budget != null) Section("項目ごとの予算と実績", subtitle = "押すと何に使ったかが出ます") {
             Column {
                 BudgetHeader()
-                BudgetGroup("予算を超えた項目", budget.over, d, today, onOpenCategory)
-                BudgetGroup("予算内の項目", budget.within, d, today, onOpenCategory)
-                BudgetGroup("予算を決めていない項目（上の合計に入れていません）", budget.unplanned, d, today, onOpenCategory)
+                BudgetGroup("変動費：予算を超えた項目", budget.over, d, today, onOpenCategory)
+                BudgetGroup("変動費：予算内の項目", budget.within, d, today, onOpenCategory)
+                BudgetGroup("固定費 ${Yen.yen(budget.fixed.sumOf { it.actual })}（予算 ${Yen.yen(budget.fixed.sumOf { it.budget })}）", budget.fixed, d, today, onOpenCategory)
+                BudgetGroup("予算を決めていない項目（変動費の残りに入れていません）", budget.unplanned, d, today, onOpenCategory)
             }
         }
 

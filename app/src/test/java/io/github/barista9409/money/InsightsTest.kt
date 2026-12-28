@@ -139,7 +139,8 @@ class InsightsTest {
         val d = data(listOf(tx("2026/12/03", "見本スーパー", -30_000), tx("2026/12/05", "見本家賃", -80_000, "住宅", "家賃")),
             budgets = listOf(Budget("食費", "変動費", 52_000), Budget("住宅", "固定費", 80_000)))
         val v = Insights.budgetView(d, today)!!
-        assertEquals(listOf("住宅", "食費"), v.within.map { it.big }); assertTrue(v.over.isEmpty()); assertTrue(v.unplanned.isEmpty())
+        // 固定費は別にして、残りに入れない
+        assertEquals(listOf("食費"), v.within.map { it.big }); assertEquals(listOf("住宅" to 80_000L), v.fixed.map { it.big to it.actual }); assertTrue(v.over.isEmpty()); assertTrue(v.unplanned.isEmpty())
         assertEquals(22_000L, v.left)
         // 予算を超えた項目は超えた額の多い順。予算が0円の項目と予算のない項目は合計に入れない
         val w = Insights.budgetView(d.copy(budgets = listOf(Budget("食費", "変動費", 10_000), Budget("住宅", "固定費", 0))), today)!!
