@@ -40,17 +40,19 @@ import io.github.barista9409.money.data.MonthFlow
 import java.time.LocalDate
 import io.github.barista9409.money.data.Yen
 
-/** 分析：支出の内訳（項目を押すと中項目と明細）、収支の推移（貯蓄率も）、予算、固定費、年払い */
+/** 分析：支出の内訳（項目を押すと中項目と明細）、支出と貯蓄のバランス、家計の黄金比との比較、収支の推移（貯蓄率も）、予算、固定費、年払い */
 @Composable
 fun AnalysisScreen(d: MoneyData, startMonth: String?, startCat: String?) {
     var view by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth()) {
-        PillTabs(view, listOf("支出の内訳", "収支の推移", "予算", "固定費", "年払い"), { view = it })
+        PillTabs(view, listOf("支出の内訳", "支出と貯蓄", "アドバイス", "収支の推移", "予算", "固定費", "年払い"), { view = it })
         when (view) {
             0 -> Breakdown(d, startMonth, startCat)
-            1 -> Trend(d)
-            2 -> Budget(d)
-            3 -> FixedCosts(d)
+            1 -> SavingBalance(d)
+            2 -> Advice(d)
+            3 -> Trend(d)
+            4 -> Budget(d)
+            5 -> FixedCosts(d)
             else -> Yearly(d)
         }
     }

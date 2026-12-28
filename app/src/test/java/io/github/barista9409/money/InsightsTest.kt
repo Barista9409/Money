@@ -2,6 +2,7 @@ package io.github.barista9409.money
 
 import io.github.barista9409.money.data.AccountView
 import io.github.barista9409.money.data.Account
+import io.github.barista9409.money.data.Balance
 import io.github.barista9409.money.data.Budget
 import io.github.barista9409.money.data.Business
 import io.github.barista9409.money.data.Holding
@@ -409,5 +410,41 @@ class InsightsTest {
         assertEquals(src, Items.apply(src, null))
         // 品名でも探せる
         assertEquals(1, data(t).search("しゃんぷー", null, null, null).size)
+    }
+
+    @Test fun balanceOfSpendingAndSaving() {
+        val t = listOf(
+            tx("2026/11/25", "給与", 300_000, "収入", "給与"),
+            tx("2026/11/10", "見本スーパー", -150_000),
+            tx("2026/11/11", "見本材料店", -20_000, Business.BIG, "材料費"),
+            // 毎月1日の積立が前の月末に落ちた分は、次の月に数える
+            tx("2026/10/31", "ミホンシヨウケン (投信積立代金)", -50_000, transfer = true),
+            tx("2026/11/30", "ミホンシヨウケン (投信積立代金)", -70_000, transfer = true),
+            tx("2026/11/16", "見本証券投信積立", -30_000, account = "見本カード", transfer = true),
+            tx("2026/11/26", "キキンレンゴウカイ(カクテイキヨシユツネンキン)", -12_000, transfer = true),
+            // 買付は、証券口座から戻ったお金を引いた分だけ
+            tx("2026/11/12", "ミホンシヨウケン (国内株式買付代金)", -100_000, transfer = true),
+            tx("2026/11/12", "ミホンシヨウケン (自動スイ-プ)", 90_000, transfer = true),
+            // 証券口座の側の記録と、ふつうの振替は数えない
+            tx("2026/11/16", "投信積立", -30_000, account = "見本証券", transfer = true),
+            tx("2026/11/16", "口座間の振込", -40_000, transfer = true),
+        )
+        val b = Balance.of(data(t), "2026-11")
+        assertEquals(listOf(150_000L, 20_000L, 102_000L), listOf(b.house, b.business, b.saving))
+        assertEquals(272_000L, b.out)
+        assertEquals(28_000L, b.left)
+    }
+
+    @Test fun goldenRatio() {
+        assertEquals(100, Balance.IDEALS.sumOf { it.percent })
+        val t = year() + (1..11).map { tx("2026/%02d/05".format(it), "見本材料店", -12_000, Business.BIG, "材料費") }
+        val g = Balance.golden(data(t), LocalDate.of(2026, 12, 10))!!
+        assertEquals(300_000L - 11_000L, g.base)
+        // 項目と貯蓄を足すと100%になる
+        assertEquals(g.base, g.rows.sumOf { it.actual })
+        val food = g.rows.first { it.name == "食費" }
+        assertEquals(100_000L, food.actual)
+        assertEquals(100_000L - g.base * 15 / 100, food.diff)
+        assertTrue(g.advice.first().contains("届いています"))
     }
 }
