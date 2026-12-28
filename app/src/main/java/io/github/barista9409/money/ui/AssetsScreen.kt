@@ -54,10 +54,11 @@ fun AssetsScreen(d: MoneyData, targets: Map<String, Int>, targetsDefault: Boolea
                  plans: PlansEdit? = null) {
     var view by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth()) {
-        PillTabs(view, listOf("資産", "有価証券", "計画"), { view = it })
+        PillTabs(view, listOf("資産", "口座", "有価証券", "計画"), { view = it })
         when (view) {
             0 -> AssetsMain(d)
-            1 -> SecuritiesTab(d)
+            1 -> AccountsScreen(d)
+            2 -> SecuritiesTab(d)
             else -> PlanTab(d, targets, targetsDefault, onEditTargets, plans)
         }
     }

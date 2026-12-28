@@ -29,8 +29,8 @@ data class Tx(
     val month: String get() = date.take(7).replace('/', '-')
     /** 集計に入る（計算対象で、振替でない） */
     val inTotals: Boolean get() = counted && !transfer
-    /** 収入として数える（「収入」か「未分類」の入金）。ほかの大項目の入金は返金なので、支出から差し引く */
-    val isIncome: Boolean get() = amount > 0 && (big == "収入" || big == "未分類")
+    /** 収入として数える（「収入」「事業収入」か「未分類」の入金）。ほかの大項目の入金は返金なので、支出から差し引く */
+    val isIncome: Boolean get() = amount > 0 && (big == "収入" || big == "未分類" || big == Business.INCOME)
     /** 支出として数える額（返金はマイナス） */
     val spend: Long get() = if (isIncome) 0 else -amount
 }
@@ -109,6 +109,15 @@ data class MoneyData(
         val y = (cur.take(4).toInt() - 1).toString() + cur.drop(4)
         return points.lastOrNull { it.monthEnd && it.date < y }
     }
+
+    /** 家計だけ（事業の収入と経費を除いたもの）。収支・貯蓄率・予算・アドバイスはこちらで計算する */
+    val house: MoneyData by lazy { if (transactions.none(Business::isBusiness)) this else copy(transactions = transactions.filterNot(Business::isBusiness)) }
+
+    /** 事業だけ */
+    val business: MoneyData by lazy { copy(transactions = transactions.filter(Business::isBusiness)) }
+
+    /** 月ごとの家計のまとめ（生活費と貯蓄）。明細のある月の分 */
+    val balances: Map<String, Balance.Month> by lazy { Balance.all(this) }
 
     val months: List<String> by lazy { transactions.map { it.month }.distinct().sorted() }
 

@@ -11,6 +11,7 @@ import io.github.barista9409.money.data.Insights
 import io.github.barista9409.money.data.Items
 import io.github.barista9409.money.data.Liability
 import io.github.barista9409.money.data.MoneyData
+import io.github.barista9409.money.data.MonthFlow
 import io.github.barista9409.money.data.Tx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,19 +69,6 @@ class InsightsTest {
         assertEquals(12, sub.months)
         // 「ミホンドウガ 03」のような番号の違いは同じ支払いとみなす
         assertEquals(Insights.payKey("ミホンドウガ 01"), Insights.payKey("ミホンドウガ 11"))
-    }
-
-    @Test fun seasonalFindsYearlyPayments() {
-        val base = (0 until 36).flatMap { i ->
-            val ym = YearMonth.of(2023, 12).plusMonths(i.toLong())
-            listOf(tx("%04d/%02d/05".format(ym.year, ym.monthValue), "見本スーパー", -50_000))
-        }
-        val yearly = listOf(2024, 2025, 2026).map { y -> tx("$y/05/10", "見本市 自動車税", -36_000, "税・社会保障", "自動車税") }
-        val s = Insights.seasonal(data(base + yearly), today)
-        val car = s.single()
-        assertEquals(listOf(5), car.months)
-        assertEquals(36_000L, car.perYear)
-        assertEquals(3_000L, car.reserve)
     }
 
     @Test fun loanPayoff() {
@@ -397,6 +385,24 @@ class InsightsTest {
         assertEquals(1_000L, -Business.apply(src, null).filter { it.big == Business.BIG }.sumOf { it.amount })
     }
 
+    @Test fun businessIncomeIsSeparated() {
+        val src = listOf(
+            tx("2024/12/01", "見本画廊", 50_000, "収入", "事業・副業"),
+            tx("2024/12/02", "見本振込", -700, "その他", "事業経費"),
+            tx("2026/12/01", "見本画廊", 90_000, "未分類", "未分類"),
+            tx("2026/12/02", "見本市役所", 12_000, "収入", "事業・副業"),
+            tx("2026/12/03", "見本商店", -5_000, "日用品", "日用品"),
+            tx("2026/12/04", "給与", 300_000, "収入", "給与"),
+        )
+        val csv = "ID,事業費,科目,日付\n${src[2].id},90000,売上高,2026/12/01\n${src[3].id},0,事業主借,2026/12/02\n${src[4].id},5000,消耗品費,2026/12/03\n"
+        val d = data(Business.apply(src, csv))
+        assertEquals(MonthFlow("2026-12", 90_000, 5_000), d.business.monthFlow("2026-12"))
+        assertEquals(MonthFlow("2026-12", 312_000, 0), d.house.monthFlow("2026-12"))
+        // 会計ソフトの控えより前は、収入も支出も分けない
+        assertEquals(listOf("2026-12"), d.business.months)
+        assertEquals(MonthFlow("2024-12", 50_000, 700), d.house.monthFlow("2024-12"))
+    }
+
     @Test fun itemNamesAndCategories() {
         val src = listOf(
             tx("2026/12/01", "見本通販", -1_000, "教養・教育", "書籍"),
@@ -417,6 +423,7 @@ class InsightsTest {
             tx("2026/11/25", "給与", 300_000, "収入", "給与"),
             tx("2026/11/10", "見本スーパー", -150_000),
             tx("2026/11/11", "見本材料店", -20_000, Business.BIG, "材料費"),
+            tx("2026/11/20", "見本画廊", 80_000, Business.INCOME, "売上高"),
             // 毎月1日の積立が前の月末に落ちた分は、次の月に数える
             tx("2026/10/31", "ミホンシヨウケン (投信積立代金)", -50_000, transfer = true),
             tx("2026/11/30", "ミホンシヨウケン (投信積立代金)", -70_000, transfer = true),
@@ -430,21 +437,22 @@ class InsightsTest {
             tx("2026/11/16", "口座間の振込", -40_000, transfer = true),
         )
         val b = Balance.of(data(t), "2026-11")
-        assertEquals(listOf(150_000L, 20_000L, 102_000L), listOf(b.house, b.business, b.saving))
-        assertEquals(272_000L, b.out)
-        assertEquals(28_000L, b.left)
+        // 事業の分は家計に入れない
+        assertEquals(listOf(300_000L, 150_000L, 102_000L), listOf(b.income, b.living, b.saving))
+        assertEquals(252_000L, b.out)
+        assertEquals(48_000L, b.left)
     }
 
     @Test fun goldenRatio() {
         assertEquals(100, Balance.IDEALS.sumOf { it.percent })
         val t = year() + (1..11).map { tx("2026/%02d/05".format(it), "見本材料店", -12_000, Business.BIG, "材料費") }
         val g = Balance.golden(data(t), LocalDate.of(2026, 12, 10))!!
-        assertEquals(300_000L - 11_000L, g.base)
+        assertEquals(300_000L, g.income)
         // 項目と貯蓄を足すと100%になる
-        assertEquals(g.base, g.rows.sumOf { it.actual })
+        assertEquals(g.income, g.rows.sumOf { it.actual })
         val food = g.rows.first { it.name == "食費" }
         assertEquals(100_000L, food.actual)
-        assertEquals(100_000L - g.base * 15 / 100, food.diff)
+        assertEquals(100_000L - g.income * 15 / 100, food.diff)
         assertTrue(g.advice.first().contains("届いています"))
     }
 }

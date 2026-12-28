@@ -28,7 +28,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -96,7 +95,6 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Home("ホーム", Icons.Default.Home),
     Tx("入出金", Icons.AutoMirrored.Filled.ReceiptLong),
     Analysis("分析", Icons.Default.PieChart),
-    Accounts("口座", Icons.Default.AccountBalanceWallet),
     Assets("資産", Icons.Default.AccountBalance),
     /** 下の並びには出さず、右上のボタンから開く */
     More("その他", Icons.Default.Menu),
@@ -181,12 +179,11 @@ private fun Root(vm: MainViewModel, openUpdate: Boolean, onScreenshots: () -> Un
             } else when (tab) {
                 Tab.Home -> HomeScreen(d,
                     status = SyncStatus(vm.settings.lastMfSync, vm.settings.lastMfResult, vm.settings.lastSync, vm.syncing || vm.mfSyncing),
-                    onGo = { when (it) { "tx" -> go(Tab.Tx); "analysis" -> go(Tab.Analysis); else -> go(Tab.Assets) } },
+                    onGo = { when (it) { "tx" -> go(Tab.Tx); "assets" -> go(Tab.Assets); else -> go(Tab.Analysis) } },
                     onOpenCategory = { m, c -> go(Tab.Analysis); anMonth = m; anCat = c },
                     onOpenSettings = { go(Tab.More); openSettings = true })
                 Tab.Tx -> TxScreen(d, txAccount, { txAccount = it }, vm.correcting, vm::setTransfer)
                 Tab.Analysis -> AnalysisScreen(d, anMonth, anCat)
-                Tab.Accounts -> AccountsScreen(d)
                 Tab.Assets -> AssetsScreen(d, vm.targets, vm.targetsDefault, { go(Tab.More); openSettings = true },
                     PlansEdit(vm.data?.plans.orEmpty(), vm.savingGroups) { l, w -> vm.savePlans(l, w) })
                 Tab.More -> {}

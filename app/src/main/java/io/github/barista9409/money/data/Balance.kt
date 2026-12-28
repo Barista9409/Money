@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * その月に「使ったお金」（家計費・事業費）と「貯蓄に回したお金」（積立）を合わせ、収入から引いた残りを出す。
+ * 家計のその月に「使ったお金」（生活費）と「貯蓄に回したお金」（積立）を合わせ、収入から引いた残りを出す。事業の分は入れない。
  * 積立は自分の口座どうしの移動（振替）なので支出には数えないが、手元から出ていくお金として並べて見る。
  */
 object Balance {
@@ -28,29 +28,35 @@ object Balance {
     }
 
     data class Month(
-        val month: String, val income: Long, val house: Long, val business: Long,
+        val month: String, val income: Long,
+        /** 生活費（事業費を除く支出） */
+        val living: Long,
         /** 積立の明細（新しい順） */
         val savings: List<Tx>,
         /** 積立のほかに買った額（証券口座から戻ったお金を差し引いた、手元から出た分だけ） */
         val extra: Long,
     ) {
-        val expense: Long get() = house + business
         val saving: Long get() = savings.sumOf { -it.amount } + extra
-        /** 支出と貯蓄を合わせた、手元から出たお金 */
-        val out: Long get() = expense + saving
+        /** 家計費：生活費と貯蓄を合わせた、手元から出たお金 */
+        val out: Long get() = living + saving
         /** 収入に対する残り。プラスなら黒字、マイナスなら赤字 */
         val left: Long get() = income - out
     }
 
-    fun of(d: MoneyData, month: String): Month {
-        val f = d.monthFlow(month)
-        val biz = d.transactions.filter { it.inTotals && !it.isIncome && it.month == month && it.big == Business.BIG }.sumOf { it.spend }
-        val broker = d.transactions.filter { it.transfer && !BROKER.containsMatchIn(it.account) && BROKER.containsMatchIn(it.content) && !isSaving(it) }
-            .filter { savingMonth(it) == month }
-        val bought = broker.filter { it.amount < 0 && BUY.containsMatchIn(it.content) }.sumOf { -it.amount }
-        val back = broker.filter { it.amount > 0 && BACK.containsMatchIn(it.content) }.sumOf { it.amount }
-        return Month(month, f.income, f.expense - biz, biz,
-            d.transactions.filter { isSaving(it) && savingMonth(it) == month }, (bought - back).coerceAtLeast(0))
+    fun of(d: MoneyData, month: String): Month = d.balances[month] ?: Month(month, 0, 0, emptyList(), 0)
+
+    /** 全部の月をまとめて計算する（MoneyData.balances から1回だけ呼ぶ） */
+    fun all(d: MoneyData): Map<String, Month> {
+        val moves = d.transactions.filter { it.transfer }
+        val savings = moves.filter(::isSaving).groupBy(::savingMonth)
+        val broker = moves.filter { !BROKER.containsMatchIn(it.account) && BROKER.containsMatchIn(it.content) && !isSaving(it) }.groupBy(::savingMonth)
+        val flows = d.house.monthlyFlow.associateBy { it.month }
+        return d.months.associateWith { m ->
+            val b = broker[m].orEmpty()
+            val bought = b.filter { it.amount < 0 && BUY.containsMatchIn(it.content) }.sumOf { -it.amount }
+            val back = b.filter { it.amount > 0 && BACK.containsMatchIn(it.content) }.sumOf { it.amount }
+            Month(m, flows[m]?.income ?: 0, flows[m]?.expense ?: 0, savings[m].orEmpty(), (bought - back).coerceAtLeast(0))
+        }
     }
 
     // ───── 家計の黄金比との比較 ─────
@@ -78,23 +84,20 @@ object Balance {
         val diff: Long? get() = ideal?.let { actual - it }
     }
 
-    data class Golden(val months: Int, val income: Long, val business: Long, val rows: List<Compare>, val advice: List<String>) {
-        /** 比べるときの100%：収入から事業費を引いたもの */
-        val base: Long get() = income - business
-    }
+    /** income は月平均の家計の収入（比べるときの100%） */
+    data class Golden(val months: Int, val income: Long, val rows: List<Compare>, val advice: List<String>)
 
     /** 直近 n か月（終わった月）の月平均を、家計の黄金比と比べる。ボーナスのある月とない月をならすため、1年で見る */
-    fun golden(d: MoneyData, today: LocalDate, n: Int = 12): Golden? {
+    fun golden(all: MoneyData, today: LocalDate, n: Int = 12): Golden? {
+        val d = all.house
         val flows = Insights.completeFlows(d, today, n)
         if (flows.isEmpty()) return null
         val want = flows.map { it.month }.toSet()
         val by = d.transactions.filter { it.inTotals && !it.isIncome && it.month in want }.groupBy { it.big }.mapValues { (_, l) -> l.sumOf { it.spend } / flows.size }
-        val income = flows.sumOf { it.income } / flows.size
-        val biz = by[Business.BIG] ?: 0L
-        val base = income - biz
+        val base = flows.sumOf { it.income } / flows.size
         if (base <= 0) return null
-        val named = IDEALS.flatMap { it.bigs }.toSet() + UNKNOWN_BIGS + Business.BIG
-        val spent = by.filterKeys { it != Business.BIG }.values.sum()
+        val named = IDEALS.flatMap { it.bigs }.toSet() + UNKNOWN_BIGS
+        val spent = by.values.sum()
         fun row(name: String, percent: Int?, v: Long) = Compare(name, percent, v, percent?.let { base * it / 100 }, v.toDouble() / base)
         val rows = IDEALS.map { i ->
             row(i.name, i.percent, when (i.name) {
@@ -103,7 +106,7 @@ object Balance {
                 else -> i.bigs.sumOf { by[it] ?: 0L }
             })
         } + row(UNKNOWN, null, UNKNOWN_BIGS.sumOf { by[it] ?: 0L })
-        return Golden(flows.size, income, biz, rows, advice(rows))
+        return Golden(flows.size, base, rows, advice(rows))
     }
 
     /** 目安から大きく離れているものを、言葉で（貯蓄 → 多い項目 → 中身の分からない支出） */

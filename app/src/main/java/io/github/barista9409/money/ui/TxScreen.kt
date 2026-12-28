@@ -78,8 +78,14 @@ fun TxScreen(d: MoneyData, account: String?, onAccountChange: (String?) -> Unit,
         item {
             if (!searching) {
                 MonthSwitcher(month, d.months) { month = it }
-                val f = d.monthFlow(month)
-                Section("${monthLabel(month)}の収支", subtitle = "明細を長押しすると、振替の判定を直せます") { FlowSummary(f.income, f.expense) }
+                val f = d.house.monthFlow(month)
+                val b = d.business.monthFlow(month)
+                Section("家計の収支", subtitle = "明細を長押しすると、振替の判定を直せます") {
+                    Column {
+                        FlowSummary(f.income, f.expense)
+                        if (b.income != 0L || b.expense != 0L) Note("ほかに事業の収入 ${Yen.yen(b.income)}・経費 ${Yen.yen(b.expense)}", Modifier.padding(top = 8.dp))
+                    }
+                }
             } else {
                 val inc = rows.filter { it.inTotals && it.isIncome }.sumOf { it.amount }
                 val exp = rows.filter { it.inTotals && !it.isIncome }.sumOf { it.spend }

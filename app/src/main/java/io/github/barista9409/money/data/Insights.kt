@@ -89,51 +89,6 @@ object Insights {
             .sortedByDescending { it.yearly }
     }
 
-    // ───── 年に1回の大きな出費 ─────
-
-    data class Seasonal(val name: String, val big: String, val perYear: Long, val months: List<Int>, val years: Int, val last: String) {
-        /** 毎月積み立てておく額 */
-        val reserve: Long get() = perYear / 12
-    }
-
-    /**
-     * 決まった時期（毎年ほぼ同じ月）にだけ払っているもの（税金・年払いの保険・車検など）。
-     * 直近3年の終わった月で、2年以上同じ月に払い（払う月は年に2か月まで）、その時期（前後1か月）に7割以上が集まり、年に1万円以上のもの
-     */
-    fun seasonal(d: MoneyData, today: LocalDate): List<Seasonal> {
-        val months = completeFlows(d, today, 36).map { it.month }
-        if (months.size < 13) return emptyList()
-        val years = months.size / 12.0
-        val monthly = recurring(d, today).map { payKey(it.name) + "|" + it.big }.toSet()
-        return spendTx(d, months.toSet())
-            .groupBy { payKey(it.content) + "|" + it.big }
-            .filterKeys { !it.startsWith("|") && it !in monthly }
-            .mapNotNull { (_, list) ->
-                val byMonth = list.groupBy { it.month }.mapValues { (_, v) -> v.sumOf { -it.amount } }
-                val yearsSeen = byMonth.keys.map { it.take(4) }.toSet()
-                if (yearsSeen.size < 2 || byMonth.size > yearsSeen.size * 2) return@mapNotNull null
-                // 月（1〜12）ごとに、払った年の数。前後1か月も同じ時期とみなす
-                val counts = (1..12).associateWith { c ->
-                    byMonth.keys.filter { k -> val m = k.takeLast(2).toInt(); m == c || (m % 12) + 1 == c || (c % 12) + 1 == m }
-                        .map { it.take(4) }.toSet().size
-                }
-                val peak = counts.filterValues { it >= 2 }.keys
-                if (peak.isEmpty()) return@mapNotNull null
-                val total = byMonth.values.sum()
-                val inPeak = byMonth.filterKeys { it.takeLast(2).toInt() in peak }.values.sum()
-                if (inPeak < total * 0.7) return@mapNotNull null
-                val perYear = (total / years).toLong()
-                if (perYear < 10_000) return@mapNotNull null
-                // いつもの月：ちょうどその月に2年以上払っている月
-                val usual = byMonth.keys.groupBy { it.takeLast(2).toInt() }.filterValues { ks -> ks.map { it.take(4) }.toSet().size >= 2 }.keys.sorted()
-                if (usual.isEmpty()) return@mapNotNull null
-                val first = list.maxBy { it.date }
-                Seasonal(first.content, first.big, perYear, usual, yearsSeen.size, first.date)
-            }
-            .sortedByDescending { it.perYear }
-            .take(30)
-    }
-
     // ───── ローン ─────
 
     data class Loan(val balance: Long, val monthly: Long, val monthsLeft: Int, val payoff: YearMonth, val paidTotal: Long, val since: String,
