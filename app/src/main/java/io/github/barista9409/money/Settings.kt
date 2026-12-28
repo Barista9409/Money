@@ -80,7 +80,7 @@ class Settings(context: Context) {
     var lastMfResult: String
         get() = p.getString("last_mf_result", "").orEmpty()
         set(v) = p.edit { putString("last_mf_result", v) }
-    /** 1日1回、自動でマネーフォワードから同期する */
+    /** 半日に1回、自動でマネーフォワードから同期する */
     var mfAutoSync: Boolean
         get() = p.getBoolean("mf_auto_sync", true)
         set(v) = p.edit { putBoolean("mf_auto_sync", v) }

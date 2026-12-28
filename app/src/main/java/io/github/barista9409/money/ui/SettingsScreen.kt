@@ -147,7 +147,7 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
                         (s.lastMfResult.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""),
                     style = MaterialTheme.typography.labelMedium,
                 )
-                ToggleRow("1日1回自動で同期する", mfAuto) { mfAuto = it; s.mfAutoSync = it; MfSyncWorker.schedule(ctx) }
+                ToggleRow("半日に1回自動で同期する", mfAuto) { mfAuto = it; s.mfAutoSync = it; MfSyncWorker.schedule(ctx) }
                 Text(
                     "書き込みには、GitHub の鍵の Permissions で Contents を「Read and write」にしておく必要があります。",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

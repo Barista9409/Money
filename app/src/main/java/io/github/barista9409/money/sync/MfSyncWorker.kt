@@ -20,7 +20,7 @@ import io.github.barista9409.money.R
 import io.github.barista9409.money.Settings
 import java.util.concurrent.TimeUnit
 
-/** 1日1回、マネーフォワードから同期する。ログインが切れていたら知らせる */
+/** 半日に1回、マネーフォワードから同期する。ログインが切れていたら知らせる */
 class MfSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val s = Settings(applicationContext)
@@ -45,10 +45,10 @@ class MfSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         fun schedule(context: Context) {
             val wm = WorkManager.getInstance(context)
             if (!Settings(context).mfAutoSync) { wm.cancelUniqueWork(NAME); return }
-            val req = PeriodicWorkRequestBuilder<MfSyncWorker>(1, TimeUnit.DAYS)
+            val req = PeriodicWorkRequestBuilder<MfSyncWorker>(12, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+            wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
         }
 
         fun createChannel(context: Context) {
