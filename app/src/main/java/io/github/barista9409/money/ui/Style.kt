@@ -72,6 +72,7 @@ fun catStyle(big: String): CatStyle = when (big) {
     "通信費" -> CatStyle(Icons.Default.Wifi, Color(0xFF5B9BFF))
     "住宅" -> CatStyle(Icons.Default.Home, Color(0xFFC79A7A))
     "税・社会保障" -> CatStyle(Icons.Default.AccountBalance, Color(0xFFB08B6E))
+    "ふるさと納税" -> CatStyle(Icons.Default.AccountBalance, Color(0xFF7FB2FF))
     "保険" -> CatStyle(Icons.Default.Shield, Color(0xFF4FD1E0))
     "収入" -> CatStyle(Icons.Default.Payments, Color(0xFF2FC79A))
     "事業収入" -> CatStyle(Icons.Default.Work, Color(0xFF2FC79A))

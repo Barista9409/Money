@@ -5,6 +5,7 @@ import io.github.barista9409.money.data.Account
 import io.github.barista9409.money.data.Balance
 import io.github.barista9409.money.data.Budget
 import io.github.barista9409.money.data.Business
+import io.github.barista9409.money.data.Categories
 import io.github.barista9409.money.data.Holding
 import io.github.barista9409.money.data.HistoryPoint
 import io.github.barista9409.money.data.Insights
@@ -442,6 +443,23 @@ class InsightsTest {
         assertEquals(listOf(300_000L, 150_000L, 102_000L), listOf(b.income, b.living, b.saving))
         assertEquals(252_000L, b.out)
         assertEquals(48_000L, b.left)
+    }
+
+    @Test fun furusatoIsSeparated() {
+        val src = listOf(tx("2026/11/20", "見本市フルサトノウゼイ", -30_000, "税・社会保障", "その他税・社会保障"), tx("2026/11/21", "MIHONSHIFURUSATO", -10_000, "現金・カード", "カード引き落とし"))
+        val gifts = Categories.apply(src, Categories.parseRules("パターン,入出金,大項目,中項目,対象\nフルサト|FURUSATO,,ふるさと納税,ふるさと納税,すべて\n"))
+        val d = data(year() + gifts, budgets = listOf(Budget("食費", "変動費", 100_000)))
+        val b = Balance.of(d, "2026-11"); val plain = Balance.of(data(year()), "2026-11")
+        // 生活費には入れず、残りからは引く
+        assertEquals(plain.living, b.living); assertEquals(40_000L, b.furusato); assertEquals(plain.left - 40_000, b.left)
+        assertFalse(Insights.expenseByKind(d, "2026-11").any { (_, l) -> l.any { it.first == Balance.FURUSATO } })
+        assertFalse(Insights.budgetView(d, LocalDate.of(2026, 11, 28))!!.unplanned.any { it.big == Balance.FURUSATO })
+        val mix = Insights.expenseMix(d, LocalDate.of(2026, 12, 10)).last()
+        assertEquals(40_000L, mix.furusato); assertEquals(d.monthFlow("2026-11").expense, mix.expense)
+        // 黄金比では目安のない行にし、足すと100%のまま
+        val g = Balance.golden(d, LocalDate.of(2026, 12, 10))!!
+        assertNull(g.rows.first { it.name == Balance.FURUSATO }.percent)
+        assertEquals(g.income, g.rows.sumOf { it.actual })
     }
 
     @Test fun goldenRatio() {

@@ -245,9 +245,10 @@ object Insights {
 
     // ───── 固定費・変動費の推移 ─────
 
-    /** 月ごとの支出を、予算の区分（固定費・変動費）で分けたもの。予算のない項目（現金・カード、特別な支出など）は other */
-    data class ExpenseMix(val month: String, val income: Long, val fixed: Long, val variable: Long, val other: Long) {
-        val expense: Long get() = fixed + variable + other
+    /** 月ごとの支出を、予算の区分（固定費・変動費）で分けたもの。予算のない項目（現金・カード、特別な支出など）は other。ふるさと納税は別 */
+    data class ExpenseMix(val month: String, val income: Long, val fixed: Long, val variable: Long, val other: Long, val furusato: Long = 0) {
+        /** 貯蓄率を出すための支出の合計（ふるさと納税も含む） */
+        val expense: Long get() = fixed + variable + other + furusato
         val savingsRate: Double? get() = if (income > 0) (income - expense).toDouble() / income else null
     }
 
@@ -258,18 +259,18 @@ object Insights {
         val m = HashMap<String, LongArray>()
         for (t in d.transactions) {
             if (!t.inTotals || t.isIncome || t.month !in want) continue
-            val a = m.getOrPut(t.month) { LongArray(3) }
-            when (kindOf[t.big]) { "固定費" -> a[0] += t.spend; "変動費" -> a[1] += t.spend; else -> a[2] += t.spend }
+            val a = m.getOrPut(t.month) { LongArray(4) }
+            if (t.big == Balance.FURUSATO) a[3] += t.spend else when (kindOf[t.big]) { "固定費" -> a[0] += t.spend; "変動費" -> a[1] += t.spend; else -> a[2] += t.spend }
         }
-        return months.map { f -> val a = m[f.month] ?: LongArray(3); ExpenseMix(f.month, f.income, a[0], a[1], a[2]) }
+        return months.map { f -> val a = m[f.month] ?: LongArray(4); ExpenseMix(f.month, f.income, a[0], a[1], a[2], a[3]) }
     }
 
     val EXPENSE_KINDS = listOf("変動費", "固定費", "その他")
 
-    /** その月の家計費（事業費を除く支出）を大項目ごとに、予算の区分（変動費・固定費）で分けたもの。区分のない項目は「その他」。支出のない区分は出さない */
+    /** その月の生活費（事業費とふるさと納税を除く支出）を大項目ごとに、予算の区分（変動費・固定費）で分けたもの。区分のない項目は「その他」。支出のない区分は出さない */
     fun expenseByKind(d: MoneyData, month: String): List<Pair<String, List<Pair<String, Long>>>> {
         val kindOf = d.budgets.associate { it.big to it.kind }
-        val by = d.expenseByCategory(month).filter { it.first != Business.BIG }.groupBy { (k, _) -> kindOf[k].takeIf { it in EXPENSE_KINDS } ?: "その他" }
+        val by = d.expenseByCategory(month).filter { it.first != Business.BIG && it.first != Balance.FURUSATO }.groupBy { (k, _) -> kindOf[k].takeIf { it in EXPENSE_KINDS } ?: "その他" }
         return EXPENSE_KINDS.mapNotNull { k -> by[k]?.let { k to it } }
     }
 
@@ -489,7 +490,7 @@ object Insights {
     /**
      * 今月の予算の対比。月の途中で減らせる変動費と、動かしにくい固定費（fixed）を分ける。over は変動費のうち予算を超えた項目（超えた額の多い順）、within は予算内の項目（使った額の多い順）、
      * fixed は固定費の項目（使った額の多い順）、
-     * unplanned は予算を決めていない（0円を含む）のに支出のある項目（多い順。budget は 0。事業費は家計ではないので入れない）。
+     * unplanned は予算を決めていない（0円を含む）のに支出のある項目（多い順。budget は 0。事業費とふるさと納税は入れない）。
      * budget・used・left は変動費だけの合計
      */
     data class BudgetView(val over: List<BudgetRow>, val within: List<BudgetRow>, val fixed: List<BudgetRow>, val unplanned: List<BudgetRow>) {
@@ -510,7 +511,7 @@ object Insights {
             over = variable.filter { it.left < 0 }.sortedBy { it.left },
             within = variable.filter { it.left >= 0 }.sortedByDescending { it.actual },
             fixed = fixed.sortedByDescending { it.actual },
-            unplanned = d.expenseByCategory(month).filter { it.first !in names && it.first != Business.BIG }.map { (k, v) -> BudgetRow(k, "", 0, v) },
+            unplanned = d.expenseByCategory(month).filter { it.first !in names && it.first != Business.BIG && it.first != Balance.FURUSATO }.map { (k, v) -> BudgetRow(k, "", 0, v) },
         )
     }
 
@@ -529,7 +530,7 @@ object Insights {
             val a = d.expenseByCategory(last.month).toMap()
             val b = d.expenseByCategory(prev.month).toMap()
             // 現金・カード（ATM・チャージ）と未分類は中身が分からないので除く
-            val diffs = (a.keys + b.keys).filter { it != "現金・カード" && it != "未分類" }.map { k -> k to (a[k] ?: 0L) - (b[k] ?: 0L) }
+            val diffs = (a.keys + b.keys).filter { it != "現金・カード" && it != "未分類" && it != Balance.FURUSATO }.map { k -> k to (a[k] ?: 0L) - (b[k] ?: 0L) }
                 .filter { abs(it.second) >= 5_000 }.sortedByDescending { abs(it.second) }.take(2)
             val lm = last.month.takeLast(2).trimStart('0')
             for ((k, v) in diffs) out += Highlight("${lm}月の${k}は前の月より ${Yen.signed(v)}円", v < 0)

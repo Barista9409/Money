@@ -8,6 +8,12 @@ import java.time.YearMonth
  * 積立は自分の口座どうしの移動（振替）なので支出には数えないが、手元から出ていくお金として並べて見る。
  */
 object Balance {
+    /**
+     * ふるさと納税の大項目（Money-data の corrections/categories.csv で付ける）。翌年の税金が減る「税の前払い」なので、
+     * 生活費・予算には入れない。手元から出たお金ではあるので、家計の残りと貯蓄率からは引く
+     */
+    const val FURUSATO = "ふるさと納税"
+
     /** 決まって積み立てるもの：投資信託・株の積立、iDeCo の掛金 */
     private val STEADY = Regex("積立|ツミタテ|カクテイキヨシユツ|カクテイキョシュツ|確定拠出")
     /** 証券口座とのお金の出し入れ（積立のほかの買付、口座に戻ったお金） */
@@ -29,16 +35,17 @@ object Balance {
 
     data class Month(
         val month: String, val income: Long,
-        /** 生活費（事業費を除く支出） */
+        /** 生活費（事業費とふるさと納税を除く支出） */
         val living: Long,
         /** 積立の明細（新しい順） */
         val savings: List<Tx>,
         /** 積立のほかに買った額（証券口座から戻ったお金を差し引いた、手元から出た分だけ） */
         val extra: Long,
+        val furusato: Long = 0,
     ) {
         val saving: Long get() = savings.sumOf { -it.amount } + extra
-        /** 家計費：生活費と貯蓄を合わせた、手元から出たお金 */
-        val out: Long get() = living + saving
+        /** 生活費・貯蓄・ふるさと納税を合わせた、手元から出たお金 */
+        val out: Long get() = living + saving + furusato
         /** 収入に対する残り。プラスなら黒字、マイナスなら赤字 */
         val left: Long get() = income - out
     }
@@ -51,11 +58,13 @@ object Balance {
         val savings = moves.filter(::isSaving).groupBy(::savingMonth)
         val broker = moves.filter { !BROKER.containsMatchIn(it.account) && BROKER.containsMatchIn(it.content) && !isSaving(it) }.groupBy(::savingMonth)
         val flows = d.house.monthlyFlow.associateBy { it.month }
+        val gifts = d.house.categoryTrend(FURUSATO).toMap()
         return d.months.associateWith { m ->
             val b = broker[m].orEmpty()
             val bought = b.filter { it.amount < 0 && BUY.containsMatchIn(it.content) }.sumOf { -it.amount }
             val back = b.filter { it.amount > 0 && BACK.containsMatchIn(it.content) }.sumOf { it.amount }
-            Month(m, flows[m]?.income ?: 0, flows[m]?.expense ?: 0, savings[m].orEmpty(), (bought - back).coerceAtLeast(0))
+            val gift = gifts[m] ?: 0
+            Month(m, flows[m]?.income ?: 0, (flows[m]?.expense ?: 0) - gift, savings[m].orEmpty(), (bought - back).coerceAtLeast(0), gift)
         }
     }
 
@@ -96,7 +105,7 @@ object Balance {
         val by = d.transactions.filter { it.inTotals && !it.isIncome && it.month in want }.groupBy { it.big }.mapValues { (_, l) -> l.sumOf { it.spend } / flows.size }
         val base = flows.sumOf { it.income } / flows.size
         if (base <= 0) return null
-        val named = IDEALS.flatMap { it.bigs }.toSet() + UNKNOWN_BIGS
+        val named = IDEALS.flatMap { it.bigs }.toSet() + UNKNOWN_BIGS + FURUSATO
         val spent = by.values.sum()
         fun row(name: String, percent: Int?, v: Long) = Compare(name, percent, v, percent?.let { base * it / 100 }, v.toDouble() / base)
         val rows = IDEALS.map { i ->
@@ -105,7 +114,7 @@ object Balance {
                 OTHER -> by.filterKeys { it !in named }.values.sum()
                 else -> i.bigs.sumOf { by[it] ?: 0L }
             })
-        } + row(UNKNOWN, null, UNKNOWN_BIGS.sumOf { by[it] ?: 0L })
+        } + listOfNotNull(by[FURUSATO]?.let { row(FURUSATO, null, it) }) + row(UNKNOWN, null, UNKNOWN_BIGS.sumOf { by[it] ?: 0L })
         return Golden(flows.size, base, rows, advice(rows))
     }
 

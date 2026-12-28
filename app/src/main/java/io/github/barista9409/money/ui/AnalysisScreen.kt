@@ -143,7 +143,7 @@ private fun Trend(all: MoneyData) {
     var span by remember { mutableIntStateOf(12) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Section("月別の収入と生活費", action = { Chips(span, listOf(12 to "1年", 36 to "3年", 0 to "全期間")) { span = it } }) {
-            val flows = d.monthlyFlow.let { if (span == 0) it else it.takeLast(span) }
+            val flows = all.living.monthlyFlow.let { if (span == 0) it else it.takeLast(span) }
             Column {
                 Bars(flows.map { it.month }, flows.map { it.income }, flows.map { it.expense }, "収入", "生活費", aColor = money.income, bColor = money.expense)
                 val avgI = if (flows.isNotEmpty()) flows.sumOf { it.income } / flows.size else 0
@@ -156,7 +156,7 @@ private fun Trend(all: MoneyData) {
         }
         ExpenseMixSection(d, span)
         SavingsRate(d, span)
-        Section("年別の家計", subtitle = "押すと月別。残り＝収入−生活費−貯蓄") {
+        Section("年別の家計", subtitle = "押すと月別。残り＝収入−生活費−貯蓄−ふるさと納税") {
             Column {
                 Row(Modifier.fillMaxWidth()) {
                     listOf("年" to 0.75f, "収入" to 1f, "生活費" to 1f, "貯蓄" to 1f, "残り" to 1f).forEach { (s, w) ->
@@ -164,10 +164,11 @@ private fun Trend(all: MoneyData) {
                     }
                 }
                 var openYears by remember(d) { mutableStateOf(setOf<String>()) }
-                d.yearlyFlow().forEach { (y, inc, exp) ->
+                all.living.yearlyFlow().forEach { (y, inc, exp) ->
                     val isOpen = y in openYears
                     val ms = all.balances.values.filter { it.month.startsWith(y) }.sortedByDescending { it.month }
                     val sav = ms.sumOf { it.saving }
+                    val left = inc - exp - sav - ms.sumOf { it.furusato }
                     val small = MaterialTheme.typography.bodySmall
                     HorizontalDivider()
                     Row(
@@ -176,7 +177,7 @@ private fun Trend(all: MoneyData) {
                     ) {
                         Text((if (isOpen) "▾" else "▸") + y, Modifier.weight(0.75f), style = small)
                         listOf(inc, exp, sav).forEach { Text(Yen.short(it), Modifier.weight(1f), style = small) }
-                        Text(Yen.short(inc - exp - sav), Modifier.weight(1f), style = small, color = if (inc >= exp + sav) Good else Bad)
+                        Text(Yen.short(left), Modifier.weight(1f), style = small, color = if (left >= 0) Good else Bad)
                     }
                     if (isOpen) {
                         // その年の月別（新しい月から）
@@ -204,7 +205,7 @@ private fun ExpenseMixSection(d: MoneyData, span: Int) {
     val fixedC = MaterialTheme.colorScheme.secondary
     val varC = money.expense
     val otherC = MaterialTheme.colorScheme.outline
-    Section("固定費と変動費の推移", subtitle = "予算の区分（固定費・変動費）で分けた生活費。その他は現金・カード、特別な支出など") {
+    Section("固定費と変動費の推移", subtitle = "予算の区分（固定費・変動費）で分けた生活費。その他は現金・カード、特別な支出など。ふるさと納税は入れていません") {
         Column {
             StackedBars(mix.map { it.month }, listOf(mix.map { it.fixed }, mix.map { it.variable }, mix.map { it.other }),
                 listOf("固定費", "変動費", "その他"), listOf(fixedC, varC, otherC),
@@ -250,7 +251,7 @@ private fun SavingsRate(d: MoneyData, span: Int) {
     val flows = remember(d, span) { Insights.completeFlows(d, today, span) }
     val rates = remember(flows) { Insights.savingsRates(flows) }
     val avg = Insights.savingsRate(flows)
-    Section("貯蓄率の推移", subtitle = "（収入−生活費）÷ 収入。点線は期間全体の貯蓄率") {
+    Section("貯蓄率の推移", subtitle = "（収入−生活費−ふるさと納税）÷ 収入。点線は期間全体の貯蓄率") {
         Column {
             if (rates.size < 2 || avg == null) { Note("データがありません"); return@Column }
             // 極端な月（収入がとても少ない月など）でグラフがつぶれないよう、−100%〜100% に収める

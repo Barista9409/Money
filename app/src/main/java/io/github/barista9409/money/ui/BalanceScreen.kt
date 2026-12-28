@@ -39,20 +39,44 @@ internal fun HouseTab(d: MoneyData, month: String, onMonth: (String) -> Unit, st
     Column(Modifier.verticalScroll(rememberScrollState())) {
         MonthSwitcher(month, d.months, onMonth)
         HeroCard(if (b.left >= 0) "家計の黒字" else "家計の赤字", Yen.yen(abs(b.left))) {
-            if (b.income > 0) HeroNote("収入の${Insights.pct(b.out.toDouble() / b.income)}を生活費と貯蓄に使いました")
-            if (b.left < 0 && b.saving > 0) HeroNote(if (b.income >= b.living) "貯蓄を除けば ${Yen.yen(b.income - b.living)} の黒字です" else "貯蓄を除いても ${Yen.yen(b.living - b.income)} の赤字です")
+            if (b.income > 0) HeroNote("収入の${Insights.pct(b.out.toDouble() / b.income)}を使いました（貯蓄を含む）")
+            if (b.left < 0 && b.saving > 0) (b.left + b.saving).let { HeroNote(if (it >= 0) "貯蓄を除けば ${Yen.yen(it)} の黒字です" else "貯蓄を除いても ${Yen.yen(-it)} の赤字です") }
         }
         Section("収入の使いみち", subtitle = "右は収入に対する割合。事業の分は入れていません") {
             Column {
                 Line("収入", b.income, b.income, money.income)
                 Line("− 生活費", b.living, b.income)
                 Line("− 貯蓄", b.saving, b.income)
+                if (b.furusato > 0) Line("− ふるさと納税", b.furusato, b.income)
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Line(if (b.left >= 0) "黒字" else "赤字", b.left, b.income, if (b.left >= 0) Good else Bad)
             }
         }
         HouseBreakdown(d, month, startMonth, startCat)
+        Furusato(d, month.take(4))
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** ふるさと納税の1年の合計。控除の上限は人ごとなので、払った口座・カードごとに分けて出す。押すと明細 */
+@Composable
+private fun Furusato(d: MoneyData, year: String) {
+    val all = remember(d) { d.house.transactions.filter { it.big == Balance.FURUSATO && it.inTotals && !it.isIncome } }
+    val list = all.filter { it.date.startsWith(year) }
+    if (list.isEmpty()) return
+    var open by remember(d, year) { mutableStateOf<String?>(null) }
+    val total = list.sumOf { it.spend }
+    val before = (year.toInt() - 1).toString()
+    val last = all.filter { it.date.startsWith(before) }.sumOf { it.spend }
+    Section("${year}年のふるさと納税 ${Yen.yen(total)}", subtitle = "払った口座・カードごと。押すと明細が出ます") {
+        Column {
+            list.groupBy { it.account }.map { (k, l) -> k to l }.sortedByDescending { (_, l) -> l.sumOf { it.spend } }.forEach { (k, l) ->
+                ShareRow(k, l.sumOf { it.spend }, total, catStyle(Balance.FURUSATO).color, onClick = { open = if (open == k) null else k })
+                if (open == k) Column(Modifier.padding(start = 20.dp, bottom = 8.dp)) { l.forEach { TxLine(it, compact = true) } }
+            }
+            Note((if (last > 0) "${before}年は${Yen.yen(last)}。" else "") + "翌年の税金が減る前払いとみて、家計費と予算には入れていません。家計の残りと貯蓄率からは引いています。控除の上限は寄付した人ごとに決まります",
+                Modifier.padding(top = 8.dp))
+        }
     }
 }
 
@@ -171,7 +195,7 @@ fun Advice(d: MoneyData) {
                             Modifier.padding(top = 3.dp))
                     }
                 }
-                Note("目安の出どころ：${Balance.IDEAL_SOURCE}。公の基準ではなく、世帯や地域で変わります。「その他・こづかい」には自動車・交通費・医療・税金・特別な支出などを入れています。貯蓄は積立と手元に残ったお金の合計です。事業の収入と経費は入れていません",
+                Note("目安の出どころ：${Balance.IDEAL_SOURCE}。公の基準ではなく、世帯や地域で変わります。「その他・こづかい」には自動車・交通費・医療・税金・特別な支出などを入れています。ふるさと納税は税の前払いとして分けています。貯蓄は積立と手元に残ったお金の合計です。事業の収入と経費は入れていません",
                     Modifier.padding(top = 8.dp))
             }
         }
@@ -184,7 +208,7 @@ fun Advice(d: MoneyData) {
 private fun Health(all: MoneyData) {
     val d = all.house
     val today = remember { LocalDate.now() }
-    val em = remember(d) { Insights.emergency(d, today) }
+    val em = remember(d) { Insights.emergency(d.living, today) }
     val year = remember(d) { Insights.completeFlows(d, today, 12) }
     val rate = remember(year) { Insights.savingsRate(year) }
     if (em != null || rate != null) Section("家計の健康", subtitle = "直近1年（終わった月）の平均から") {
@@ -192,7 +216,7 @@ private fun Health(all: MoneyData) {
             if (em != null) {
                 val ok = em.months >= 6
                 Kpi("生活防衛資金", "%.1fか月分".format(em.months),
-                    sub = "月の支出 ${Yen.short(em.monthlyLiving)}\n" +
+                    sub = "月の生活費 ${Yen.short(em.monthlyLiving)}\n" +
                         when { em.months < 3 -> "目安の6か月より少なめ"; em.months < 6 -> "目安は6か月分"; em.months > 24 -> "多め・運用の余地あり"; else -> "目安の6か月以上" },
                     subColor = if (ok) Good else money.warn, modifier = Modifier.weight(1f), accent = if (ok) Good else money.warn)
             }

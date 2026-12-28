@@ -113,6 +113,9 @@ data class MoneyData(
     /** 家計だけ（事業の収入と経費を除いたもの）。収支・貯蓄率・予算・アドバイスはこちらで計算する */
     val house: MoneyData by lazy { if (transactions.none(Business::isBusiness)) this else copy(transactions = transactions.filterNot(Business::isBusiness)) }
 
+    /** 生活費だけを見るとき用：家計から、ふるさと納税も除いたもの */
+    val living: MoneyData by lazy { house.let { h -> if (h.transactions.none { it.big == Balance.FURUSATO }) h else h.copy(transactions = h.transactions.filter { it.big != Balance.FURUSATO }) } }
+
     /** 事業だけ */
     val business: MoneyData by lazy { copy(transactions = transactions.filter(Business::isBusiness)) }
 

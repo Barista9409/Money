@@ -106,12 +106,13 @@ fun HomeScreen(
                 }
                 FlowRow("家計", b.income, b.out) { onOpenCategory(month, "") }
                 if (biz.income != 0L || biz.expense != 0L) FlowRow("事業", biz.income, biz.expense) { onOpenCategory(month, Business.BIG) }
-                if (b.saving > 0) Note("家計の支出のうち、貯蓄（積立）${Yen.yen(b.saving)}", Modifier.padding(top = 6.dp))
+                val parts = listOf("貯蓄（積立）" to b.saving, Balance.FURUSATO to b.furusato).filter { it.second > 0 }
+                if (parts.isNotEmpty()) Note("家計の支出のうち、" + parts.joinToString("、") { "${it.first}${Yen.yen(it.second)}" }, Modifier.padding(top = 6.dp))
             }
         }
 
         // 予算と比べられないとき（予算がない・グループを選んでいる）は、支出の多い項目
-        val cats = d.house.expenseByCategory(month)
+        val cats = d.living.expenseByCategory(month)
         if (budget == null && cats.isNotEmpty()) Section("今月の支出が多い項目", action = { TextButton(onClick = { onGo("analysis") }) { Text("分析") } }) {
             Column {
                 val total = cats.sumOf { it.second }
