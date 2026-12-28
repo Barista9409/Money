@@ -74,7 +74,7 @@ fun HomeScreen(
 
         // 今月の予算と実績（合計。項目ごとは下の表）
         val budget = remember(d) { Insights.budgetView(d, today) }
-        if (budget != null) HeroCard(if (budget.left >= 0) "今月の予算の残り" else "今月の予算を超えた額", Yen.yen(abs(budget.left))) {
+        if (budget != null) HeroCard("今月の予算の残り", (if (budget.left < 0) "−" else "") + Yen.yen(abs(budget.left))) {
             Spacer(Modifier.height(10.dp))
             val max = maxOf(budget.budget, budget.used, 1L).toFloat()
             HeroBar("予算", budget.budget, max, Color.White.copy(alpha = 0.55f))

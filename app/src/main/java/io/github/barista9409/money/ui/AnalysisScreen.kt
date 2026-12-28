@@ -110,7 +110,7 @@ internal fun HouseBreakdown(d: MoneyData, month: String, startMonth: String?, st
                 }, onClick = { openKinds = if (isOpen) openKinds - g else openKinds + g }, sub = list.take(3).joinToString("・") { it.first } + if (list.size > 3) " など${list.size}項目" else "")
                 if (isOpen) list.forEach { (k, v) ->
                     ShareRow(k, v, total, catStyle(k).color, leading = { CatIcon(k) }, onClick = { open = if (open == k) null else k },
-                        sub = budgets[k]?.let { b -> "予算 ${Yen.yen(b.budget)}・" + if (b.left >= 0) "残り ${Yen.yen(b.left)}" else "${Yen.yen(-b.left)} 超過" })
+                        sub = budgets[k]?.let { b -> "予算 ${Yen.yen(b.budget)}・" + "残り " + (if (b.left < 0) "−" else "") + Yen.yen(kotlin.math.abs(b.left)) })
                     if (open == k) {
                         Column(Modifier.padding(start = 50.dp, bottom = 8.dp)) {
                             d.midBreakdown(month, k).forEach { (mid, mv) ->
