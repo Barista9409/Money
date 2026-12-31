@@ -47,8 +47,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 message = "同期しました：" + MfSync.run(getApplication()) { mfProgress = it }
                 data = source.loadCached()
             } catch (e: Exception) {
-                message = e.message ?: e.toString()
-                settings.lastMfResult = "失敗：${e.message}"
+                message = MfSync.errorText(e)
+                settings.lastMfResult = "失敗：${MfSync.errorText(e)}"
             } finally { mfSyncing = false; mfProgress = null }
         }
     }

@@ -8,6 +8,7 @@ import io.github.barista9409.money.data.DataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -23,6 +24,10 @@ object MfSync {
         val liabilities: List<MfParse.Liability>,
         val balances: Map<String, Long>,
     )
+
+    /** 失敗の理由を、画面に出す言葉にする（つながらないときは英語の説明しか出ないため） */
+    fun errorText(e: Throwable): String =
+        if (e is IOException) "ネットにつながりませんでした。電波のよいところで「今すぐ同期」を押すか、自動のやり直しを待ってください" else e.message ?: e.toString()
 
     /** 同期を1回行い、結果の説明を返す。進み具合は progress に渡す */
     suspend fun run(context: Context, progress: (String) -> Unit = {}): String = withContext(Dispatchers.IO) {

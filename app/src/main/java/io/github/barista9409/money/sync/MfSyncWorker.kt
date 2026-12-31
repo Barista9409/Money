@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -18,6 +19,8 @@ import androidx.work.WorkerParameters
 import io.github.barista9409.money.MainActivity
 import io.github.barista9409.money.R
 import io.github.barista9409.money.Settings
+import kotlinx.coroutines.CancellationException
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** 半日に1回、マネーフォワードから同期する。ログインが切れていたら知らせる */
@@ -29,12 +32,15 @@ class MfSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             MfSync.run(applicationContext)
             Result.success()
         } catch (_: MfClient.LoginRequired) {
-            Settings(applicationContext).lastMfResult = "ログインが切れています"
+            Settings(applicationContext).lastMfResult = "失敗：ログインが切れています"
             notifyLogin(applicationContext)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e // 途中で止められただけ（電波が切れたなど）。失敗とは書かず、あとで続きをやり直す
         } catch (e: Exception) {
-            Settings(applicationContext).lastMfResult = "失敗：${e.message}"
-            if (runAttemptCount < 2) Result.retry() else Result.success()
+            Settings(applicationContext).lastMfResult = "失敗：${MfSync.errorText(e)}"
+            // つながらないだけなら、10分・20分・40分…と間を空けて、5時間ほどやり直す
+            if (runAttemptCount < (if (e is IOException) 5 else 2)) Result.retry() else Result.success()
         }
     }
 
@@ -47,6 +53,7 @@ class MfSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             if (!Settings(context).mfAutoSync) { wm.cancelUniqueWork(NAME); return }
             val req = PeriodicWorkRequestBuilder<MfSyncWorker>(12, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
                 .build()
             wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, req)
         }

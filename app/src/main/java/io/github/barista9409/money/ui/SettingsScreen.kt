@@ -144,7 +144,7 @@ fun SettingsScreen(vm: MainViewModel, onScreenshotsChanged: () -> Unit) {
                 mfState?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                 Text(
                     "最後に同期した日時：" + (if (s.lastMfSync > 0) fmt.format(Date(s.lastMfSync)) else "まだ") +
-                        (s.lastMfResult.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: ""),
+                        (s.lastMfResult.takeIf { it.isNotBlank() && !vm.mfSyncing }?.let { "\n$it" } ?: ""),
                     style = MaterialTheme.typography.labelMedium,
                 )
                 ToggleRow("半日に1回自動で同期する", mfAuto) { mfAuto = it; s.mfAutoSync = it; MfSyncWorker.schedule(ctx) }

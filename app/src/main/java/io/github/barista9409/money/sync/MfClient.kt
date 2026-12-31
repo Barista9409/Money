@@ -4,6 +4,7 @@ import android.webkit.CookieManager
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.HttpURLConnection
+import java.net.UnknownHostException
 import java.net.URL
 import java.net.URLEncoder
 
@@ -29,7 +30,15 @@ class MfClient {
         return request("POST", if (url.startsWith("http")) url else BASE + url, body.toByteArray(), headers)
     }
 
+    /** スマホが眠りから覚めた直後などは、少しの間だけ名前を引けないことがある。何も送っていない段階なので、少し待ってやり直す */
     private fun request(method: String, start: String, body: ByteArray?, headers: Map<String, String>): Response {
+        repeat(3) {
+            try { return send(method, start, body, headers) } catch (_: UnknownHostException) { Thread.sleep(5_000) }
+        }
+        return send(method, start, body, headers)
+    }
+
+    private fun send(method: String, start: String, body: ByteArray?, headers: Map<String, String>): Response {
         var url = start
         var m = method
         var b = body

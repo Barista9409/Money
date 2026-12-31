@@ -32,6 +32,11 @@ class SyncTest {
         <tr><td>見本ファンド</td><td>1,000</td><td>200円</td><td>1円</td><td>-20円</td><td>-9%</td><td>見本証券</td></tr></table></section>
     """.trimIndent()
 
+    @Test fun errorTextIsReadable() {
+        assertTrue(MfSync.errorText(java.net.UnknownHostException("Unable to resolve host")).startsWith("ネットにつながりませんでした"))
+        assertEquals("画面が読めません", MfSync.errorText(IllegalStateException("画面が読めません")))
+    }
+
     @Test fun parsesHistoryAndPortfolio() {
         val days = MfParse.history(Jsoup.parse(historyHtml))
         assertEquals(listOf("2026-12-14", "2026-12-15"), days.map { it.date })
