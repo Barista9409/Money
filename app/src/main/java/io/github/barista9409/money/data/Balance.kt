@@ -82,7 +82,7 @@ object Balance {
     const val IDEAL_SOURCE = "Habitto「家計の支出割合の理想は？」（2026年8月）の子育て世帯の表"
     val IDEALS = listOf(
         Ideal("住居費", 25, setOf("住宅")), Ideal("食費", 15, setOf("食費")), Ideal("水道・光熱費", 6, setOf("水道・光熱費")),
-        Ideal("通信費", 5, setOf("通信費")), Ideal("教育費", 5, setOf("教養・教育")), Ideal("保険料", 6, setOf("保険")),
+        Ideal("通信費", 5, setOf("通信費")), Ideal("教育費", 5, setOf("教養・教育", "習いごと・学費")), Ideal("保険料", 6, setOf("保険")),
         Ideal("趣味・娯楽費", 2, setOf("趣味・娯楽")), Ideal("被服費", 3, setOf("衣服・美容")), Ideal("交際費", 2, setOf("交際費")),
         Ideal("日用品", 3, setOf("日用品")), Ideal(OTHER, 13, emptySet()), Ideal(SAVE, 15, emptySet()),
     )

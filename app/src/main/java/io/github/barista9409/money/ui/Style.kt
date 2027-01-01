@@ -66,6 +66,7 @@ fun catStyle(big: String): CatStyle = when (big) {
     "健康・医療" -> CatStyle(Icons.Default.LocalHospital, Color(0xFF5ED39A))
     "自動車" -> CatStyle(Icons.Default.DirectionsCar, Color(0xFF6C7BFF))
     "教養・教育" -> CatStyle(Icons.Default.School, Color(0xFF34C3B5))
+    "習いごと・学費" -> CatStyle(Icons.Default.School, Color(0xFF6FA8FF))
     "特別な支出" -> CatStyle(Icons.Default.Star, Color(0xFFFFD25E))
     "現金・カード" -> CatStyle(Icons.Default.CreditCard, Color(0xFF8FA3BF))
     "水道・光熱費" -> CatStyle(Icons.Default.Bolt, Color(0xFFFF9A4D))

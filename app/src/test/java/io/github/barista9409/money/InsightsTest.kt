@@ -464,6 +464,7 @@ class InsightsTest {
 
     @Test fun goldenRatio() {
         assertEquals(100, Balance.IDEALS.sumOf { it.percent })
+        assertEquals(setOf("教養・教育", "習いごと・学費"), Balance.IDEALS.first { it.name == "教育費" }.bigs)
         val t = year() + (1..11).map { tx("2026/%02d/05".format(it), "見本材料店", -12_000, Business.BIG, "材料費") }
         val g = Balance.golden(data(t), LocalDate.of(2026, 12, 10))!!
         assertEquals(300_000L, g.income)
